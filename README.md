@@ -27,9 +27,11 @@ BeeFloat 是为 **[蜜蜂记账 BeeCount](https://github.com/TNT-Likely/BeeCount
 
 ## 功能特性
 
-- **悬浮球常驻**：可拖动、半隐藏贴边、球大小可调，支持跟随系统 / 浅色 / 深色主题
+- **悬浮球常驻**：可拖动、半隐藏贴边、球大小可调，支持浅色 / 深色主题
 - **一键抓屏**：点击悬浮球 → 截取当前真实画面 → 保存到应用私有目录 → 通过系统分享面板直发蜜蜂记账
+- **记账方式可选**：「弹出确认」停在蜜蜂记账确认页手动入账；「后台自动」解析期间自动切回原应用，返回延时可调（0.1–10 秒）
 - **Shizuku 优先**：授权 Shizuku 后使用 `screencap` 抓屏，授权一次长期有效，每帧都是当前真实画面；未授权 Shizuku 时自动回退 MediaProjection 方案
+- **守护进程保活**：Shizuku 模式下由独立守护进程监视，应用被系统清理加速强杀后约 5 秒自动静默拉起（透明跳板优先，全程无界面）；设置页提供电池不限制一键设置、应用详情直达与守护日志查看
 - **隐私友好**：截图全程不经过 MediaStore，系统相册零残留
 - **应用内更新**：从本仓库 GitHub Releases 检查并下载新版本（tag 约定 `v<versionCode>`，首个 `.apk` 资产为安装包）
 - **更新后自动恢复**：应用被更新替换后悬浮球自动恢复，无需重新开启服务
@@ -66,17 +68,19 @@ keyPassword=你的密码
 仓库自带 `.github/workflows/build-apk.yml`，手动触发（workflow_dispatch）即可：
 编译 → 上传 Artifact → 自动发布到 GitHub Releases。
 
-> 注意：CI 环境没有签名密钥，产物为 debug 签名 APK，可独立安装但**不能覆盖安装**已由正式密钥签名的版本。
+> 说明：CI 会先从 Secrets（`KEYSTORE_BASE64` / `KEYSTORE_PWD`）还原签名密钥，配置正确时产出**正式签名 APK**，可直接覆盖安装；未配置密钥时回退 debug 签名，可独立安装但不能覆盖正式签名版本。
 
 ## 项目结构
 
 ```
 app/src/main/java/com/beefloat/capture/
-├── MainActivity.kt     # 主界面与设置
-├── CaptureService.kt   # 抓屏前台服务（Shizuku screencap / MediaProjection）
-├── FloatingOverlay.kt  # 悬浮球视图与交互
-├── ShizukuCapture.kt   # Shizuku 抓屏封装
-└── UpdateManager.kt    # 应用内更新（GitHub Releases）
+├── MainActivity.kt                  # 主界面与设置
+├── CaptureService.kt                # 抓屏前台服务（Shizuku screencap / MediaProjection）+ 守护进程部署
+├── FloatingOverlay.kt               # 悬浮球视图与交互
+├── ShizukuCapture.kt                # Shizuku 抓屏封装
+├── GuardTrampoline.kt               # 守护唤起透明跳板：后台拉起服务后立即退出，无界面
+├── KeepAliveAccessibilityService.kt # 保活辅助空壳无障碍（伪装系统"屏幕朗读"，尝试进入厂商清理豁免名单）
+└── UpdateManager.kt                 # 应用内更新（GitHub Releases）
 ```
 
 ## 免责声明
