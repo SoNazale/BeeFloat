@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 媒体会话保活：伪装音乐播放，避免被厂商清理加速强杀 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 应用内检查更新 / 安装 APK -->
     <uses-permission android:name="android.permission.INTERNET" />

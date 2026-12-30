@@ -43,8 +43,8 @@ android {
         applicationId = "com.beefloat.capture"
         minSdk = 26
         targetSdk = 34
-        versionCode = 53
-        versionName = "1.53"
+        versionCode = 54
+        versionName = "1.54"
     }
 
     if (signing != null) {

@@ -448,6 +448,52 @@ class CaptureService : Service() {
                 )
             }
         }
+        startShizukuGuardian()
+    }
+
+    /**
+     * Shizuku 守护进程：借 shell 身份启动一个独立的后台监视循环。
+     * 守护进程不属于本应用进程，force stop 杀不到它；它每 5 秒检查一次，
+     * 发现本应用进程消失就用 shell 权限重新拉起前台服务（shell 可启动被
+     * force stop 的应用）。循环本身纯 sleep，CPU 开销趋近于零。
+     * 本应用被卸载时守护自动退出，不留垃圾进程。
+     */
+    private fun startShizukuGuardian() {
+        captureHandler.post {
+            runCatching {
+                val pkg = packageName
+                val svc = "$pkg/com.beefloat.capture.CaptureService"
+                val pidfile = "/data/local/tmp/beefloat_guard.pid"
+                val loop =
+                    "while true; do sleep 5; " +
+                        "if ! pm path $pkg >/dev/null 2>&1; then rm -f $pidfile; exit 0; fi; " +
+                        "if ! pidof $pkg >/dev/null 2>&1; then " +
+                        "am start-foreground-service -n $svc >/dev/null 2>&1 || " +
+                        "monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; " +
+                        "fi; done"
+                val script =
+                    "if [ -f $pidfile ] && kill -0 \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null; then exit 0; fi; " +
+                        "nohup sh -c '$loop' >/dev/null 2>&1 & " +
+                        "echo $! > $pidfile"
+                ShizukuCapture.execShell(arrayOf("sh", "-c", script), timeoutMs = 10_000)
+            }
+        }
+    }
+
+    /** 用户主动停止悬浮球时清理守护进程，避免被反复拉起 */
+    private fun stopShizukuGuardian() {
+        captureHandler.post {
+            runCatching {
+                val pidfile = "/data/local/tmp/beefloat_guard.pid"
+                ShizukuCapture.execShell(
+                    arrayOf(
+                        "sh", "-c",
+                        "if [ -f $pidfile ]; then kill \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null; rm -f $pidfile; fi"
+                    ),
+                    timeoutMs = 5_000
+                )
+            }
+        }
     }
 
     /** 直接把图片分享给蜜蜂记账：对应其 MainActivity 的 ACTION_SEND 图片分享入口 */
@@ -526,6 +572,8 @@ class CaptureService : Service() {
         useShizuku = false
         if (instance === this) instance = null
         stopForeground(STOP_FOREGROUND_REMOVE)
+        // 用户主动停止时同步清理 Shizuku 守护进程；force stop 不走 onDestroy，守护得以存活并拉起服务
+        stopShizukuGuardian()
         super.onDestroy()
     }
 

@@ -671,8 +671,9 @@ class MainActivity : Activity() {
         val hiddenBgOn = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_EXCLUDE_RECENTS, false)
         keepAliveCard.addView(cardHint(
-            "一键清理会杀掉悬浮球。建议：开启下方无障碍和通知使用权保活；电池设为不限制；最近任务里加锁。" +
-                if (hiddenBgOn) " ⚠️ 已开启「隐藏后台」：悬浮球不出现在最近任务里，无法加锁，请先关闭它。"
+            "已内置 Shizuku 守护进程：悬浮球被系统清理杀掉后约 5 秒自动拉起（需保持 Shizuku 运行）。" +
+                "建议叠加：电池设为不限制；最近任务里加锁。" +
+                if (hiddenBgOn) " ⚠️ 已开启「隐藏后台」：悬浮球不出现在最近任务里，无法加锁。"
                 else ""
         ))
         val guideBtn = pill(colorAccentBg, colorAccent, "防清理指南", size = 12f, padV = 4).apply {
