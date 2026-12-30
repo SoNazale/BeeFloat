@@ -366,87 +366,128 @@ class MainActivity : Activity() {
         // ---------- 设置 ----------
         val (settingsScroll, settingsContent) = newPage()
         settingsPage = settingsScroll
-        settingsContent.addView(sectionTitle("设置"))
-        settingsContent.addView(sectionSubtitle("悬浮球 · 外观 · 应用行为"))
-
-
-
-
-
-
-
-
-        val displayCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = card(colorCard, 22)
-            setPadding(d(18), d(16), d(18), d(16))
-        }
-        val displayTitle = TextView(this).apply {
-            text = "悬浮球显示方式"
-            textSize = 14f
+        // ---------- 设置（单屏布局，不滚动） ----------
+        // 紧凑网格：两列卡片 + 缩小间距，所有设置项排进一屏
+        settingsContent.addView(TextView(this).apply {
+            text = "设置"
+            textSize = 20f
             setTextColor(colorText)
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, 0, 0, d(4))
-        }
-        val displayHint = TextView(this).apply {
-            text = "松开手指自动吸附边缘，随时可拖回中间"
-            textSize = 11.5f
+        })
+        settingsContent.addView(TextView(this).apply {
+            text = "悬浮球 · 外观 · 应用行为"
+            textSize = 10.5f
             setTextColor(colorMuted)
-            setPadding(0, 0, 0, d(12))
+            setPadding(0, d(2), 0, d(10))
+        })
+
+        fun compactCard(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = card(colorCard, 18)
+            setPadding(d(14), d(12), d(14), d(12))
         }
-        val segment = LinearLayout(this).apply {
+
+        fun cardTitle(text: String): TextView = TextView(this).apply {
+            this.text = text
+            textSize = 13f
+            setTextColor(colorText)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+
+        fun cardHint(text: String): TextView = TextView(this).apply {
+            this.text = text
+            textSize = 10.5f
+            setTextColor(colorMuted)
+            setLineSpacing(d(2).toFloat(), 1f)
+            setPadding(0, d(3), 0, 0)
+        }
+
+        // 两列等高行：左右卡片各占一半，高度取较高者
+        fun gridRow(left: View, right: View): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = card(colorBtn2, 22)
-            setPadding(d(4), d(4), d(4), d(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = d(10) }
+            addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                marginStart = d(10)
+            })
         }
+
         fun segmentButton(label: String): Button = Button(this).apply {
             text = label
-            textSize = 13.5f
+            textSize = 12f
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
-            background = card(Color.TRANSPARENT, 18)
-            setPadding(0, d(10), 0, d(10))
+            background = card(Color.TRANSPARENT, 16)
+            setPadding(0, d(8), 0, d(8))
             stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        // ---------- 悬浮球显示方式 | 深色模式 ----------
+        val displayCard = compactCard()
+        displayCard.addView(cardTitle("悬浮球显示方式"))
+        displayCard.addView(cardHint("松开自动吸附边缘，可随时拖动"))
+        val segment = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = card(colorBtn2, 18)
+            setPadding(d(3), d(3), d(3), d(3))
         }
         halfButton = segmentButton("半显贴边")
         fullButton = segmentButton("全显贴边")
         segment.addView(halfButton)
         segment.addView(fullButton)
-        displayCard.addView(displayTitle)
-        displayCard.addView(displayHint)
-        displayCard.addView(segment)
-        settingsContent.addView(displayCard, row(14))
+        displayCard.addView(segment, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = d(8) })
 
-        // ---------- 悬浮球大小 ----------
-        val sizeCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = card(colorCard, 22)
-            setPadding(d(18), d(16), d(18), d(16))
+        val themeCard = compactCard()
+        themeCard.addView(cardTitle("深色模式"))
+        val themeSegment = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = card(colorBtn2, 18)
+            setPadding(d(3), d(3), d(3), d(3))
         }
+        val currentTheme = FloatingOverlay.getAppTheme(this)
+        for ((mode, label) in listOf(
+            FloatingOverlay.THEME_SYSTEM to "跟随系统",
+            FloatingOverlay.THEME_LIGHT to "浅色",
+            FloatingOverlay.THEME_DARK to "深色"
+        )) {
+            val btn = segmentButton(label).apply {
+                background = card(if (currentTheme == mode) colorCard else Color.TRANSPARENT, 16)
+                setTextColor(if (currentTheme == mode) colorAccent else colorMuted)
+                setOnClickListener {
+                    if (FloatingOverlay.getAppTheme(this@MainActivity) == mode) return@setOnClickListener
+                    CaptureService.setAppTheme(this@MainActivity, mode)
+                    recreate()
+                }
+            }
+            themeSegment.addView(btn)
+        }
+        themeCard.addView(themeSegment, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = d(8) })
+        settingsContent.addView(gridRow(displayCard, themeCard))
+
+        // ---------- 悬浮球大小 | 隐藏后台 ----------
+        val sizeCard = compactCard()
         val sizeTitleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        sizeTitleRow.addView(TextView(this).apply {
-            text = "悬浮球大小"
-            textSize = 14f
-            setTextColor(colorText)
-            setTypeface(typeface, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        sizeTitleRow.addView(cardTitle("悬浮球大小"),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val sizeValue = TextView(this).apply {
             text = "${FloatingOverlay.getBallSizeDp(this@MainActivity)} dp"
-            textSize = 13f
+            textSize = 12f
             setTextColor(colorAccent)
             setTypeface(typeface, Typeface.BOLD)
         }
         sizeTitleRow.addView(sizeValue)
-        val sizeHint = TextView(this).apply {
-            text = "拖动调节悬浮球直径，松手即生效并记住"
-            textSize = 11.5f
-            setTextColor(colorMuted)
-            setPadding(0, d(2), 0, d(12))
-        }
+        sizeCard.addView(sizeTitleRow)
         val sizeSeek = SeekBar(this).apply {
             max = FloatingOverlay.MAX_BALL_SIZE_DP - FloatingOverlay.MIN_BALL_SIZE_DP
             progress = FloatingOverlay.getBallSizeDp(this@MainActivity) - FloatingOverlay.MIN_BALL_SIZE_DP
@@ -461,84 +502,23 @@ class MainActivity : Activity() {
                 CaptureService.setOverlayBallSize(this@MainActivity, dpv)
             }
         })
-        sizeCard.addView(sizeTitleRow)
-        sizeCard.addView(sizeHint)
         sizeCard.addView(sizeSeek)
-        settingsContent.addView(sizeCard, row(14))
 
-        // ---------- 深色模式 ----------
-        val themeCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = card(colorCard, 22)
-            setPadding(d(18), d(16), d(18), d(16))
-        }
-        themeCard.addView(TextView(this).apply {
-            text = "深色模式"
-            textSize = 14f
-            setTextColor(colorText)
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, 0, 0, d(4))
-        })
-        themeCard.addView(TextView(this).apply {
-            text = "「跟随系统」时随系统深浅色自动切换，悬浮球同步换色"
-            textSize = 11.5f
-            setTextColor(colorMuted)
-            setPadding(0, 0, 0, d(12))
-        })
-        val themeSegment = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = card(colorBtn2, 22)
-            setPadding(d(4), d(4), d(4), d(4))
-        }
-        val currentTheme = FloatingOverlay.getAppTheme(this)
-        for ((mode, label) in listOf(
-            FloatingOverlay.THEME_SYSTEM to "跟随系统",
-            FloatingOverlay.THEME_LIGHT to "浅色",
-            FloatingOverlay.THEME_DARK to "深色"
-        )) {
-            val btn = segmentButton(label).apply {
-                background = card(if (currentTheme == mode) colorCard else Color.TRANSPARENT, 18)
-                setTextColor(if (currentTheme == mode) colorAccent else colorMuted)
-                setOnClickListener {
-                    if (FloatingOverlay.getAppTheme(this@MainActivity) == mode) return@setOnClickListener
-                    CaptureService.setAppTheme(this@MainActivity, mode)
-                    recreate()
-                }
-            }
-            themeSegment.addView(btn)
-        }
-        themeCard.addView(themeSegment)
-        settingsContent.addView(themeCard, row(14))
-
-        // ---------- 隐藏后台开关 ----------
-        val hideBgCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = card(colorCard, 22)
-            setPadding(d(18), d(16), d(18), d(16))
-        }
+        val hideBgCard = compactCard()
         val hideBgTitleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        hideBgTitleRow.addView(TextView(this).apply {
-            text = "隐藏后台"
-            textSize = 14f
-            setTextColor(colorText)
-            setTypeface(typeface, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        hideBgTitleRow.addView(cardTitle("隐藏后台"),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val hideBgSwitch = TextView(this).apply {
-            textSize = 13f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(d(14), d(5), d(14), d(5))
+            setPadding(d(12), d(4), d(12), d(4))
         }
         hideBgTitleRow.addView(hideBgSwitch)
         hideBgCard.addView(hideBgTitleRow)
-        hideBgCard.addView(TextView(this).apply {
-            text = "开启后 BeeFloat 不出现在最近任务列表，避免不小心被清掉；悬浮球服务不受影响"
-            textSize = 11.5f
-            setTextColor(colorMuted)
-            setPadding(0, d(4), 0, 0)
-        })
+        hideBgCard.addView(cardHint("不在最近任务列表显示，避免被误清；悬浮球服务不受影响"))
         val hideBgPref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         fun updateHideBgSwitch() {
             val on = hideBgPref.getBoolean(KEY_EXCLUDE_RECENTS, false)
@@ -557,37 +537,24 @@ class MainActivity : Activity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
-        settingsContent.addView(hideBgCard, row(14))
+        settingsContent.addView(gridRow(sizeCard, hideBgCard))
 
-        // ---------- 记账方式：弹出确认 / 后台自动 ----------
-        val shareModeCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = card(colorCard, 22)
-            setPadding(d(18), d(16), d(18), d(16))
-        }
+        // ---------- 记账方式 | 检查更新 + 关于 ----------
+        val shareModeCard = compactCard()
         val shareModeTitleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        shareModeTitleRow.addView(TextView(this).apply {
-            text = "记账方式"
-            textSize = 14f
-            setTextColor(colorText)
-            setTypeface(typeface, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        shareModeTitleRow.addView(cardTitle("记账方式"),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val shareModeSwitch = TextView(this).apply {
-            textSize = 13f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(d(14), d(5), d(14), d(5))
+            setPadding(d(12), d(4), d(12), d(4))
         }
         shareModeTitleRow.addView(shareModeSwitch)
         shareModeCard.addView(shareModeTitleRow)
-        shareModeCard.addView(TextView(this).apply {
-            text = "后台自动：分享给蜜蜂记账解析后（约 6 秒）自动返回你之前的应用，需 Shizuku；弹出确认：停留在蜜蜂记账，由你确认入账"
-            textSize = 11.5f
-            setTextColor(colorMuted)
-            setPadding(0, d(4), 0, 0)
-        })
+        shareModeCard.addView(cardHint("后台自动：解析后自动返回原应用（需 Shizuku）；弹出确认：停留确认入账"))
         val shareModePref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         fun updateShareModeSwitch() {
             val auto = shareModePref.getBoolean(KEY_AUTO_RETURN, false)
@@ -606,33 +573,24 @@ class MainActivity : Activity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
-        settingsContent.addView(shareModeCard, row(14))
 
-        updateButton = pill(colorBtn2, colorText, "检查更新")
-        settingsContent.addView(updateButton, row(14))
-
-        val aboutCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = card(colorCard, 22)
-            setPadding(d(18), d(16), d(18), d(16))
+        val updateCard = compactCard()
+        updateButton = pill(colorBtn2, colorText, "检查更新").apply {
+            textSize = 13f
+            setPadding(d(6), d(9), d(6), d(9))
         }
-        val aboutTitle = TextView(this).apply {
-            text = "关于 BeeFloat"
-            textSize = 14f
-            setTextColor(colorText)
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, 0, 0, d(6))
-        }
-        val about = TextView(this).apply {
+        updateCard.addView(updateButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        updateCard.addView(TextView(this).apply {
             text = "蜜蜂悬浮记账助手 · v${UpdateManager.currentVersion(this@MainActivity)}\n" +
-                "截图仅存应用私有目录，不上传云端；识别由本机蜜蜂记账完成，图库零残留。"
-            textSize = 12.5f
+                "截图仅存本机私有目录，不上传云端；识别由本机蜜蜂记账完成。"
+            textSize = 10.5f
             setTextColor(colorMuted)
-            setLineSpacing(d(3).toFloat(), 1f)
-        }
-        aboutCard.addView(aboutTitle)
-        aboutCard.addView(about)
-        settingsContent.addView(aboutCard)
+            setLineSpacing(d(2).toFloat(), 1f)
+            setPadding(0, d(8), 0, 0)
+        })
+        settingsContent.addView(gridRow(shareModeCard, updateCard))
 
         // ---------- 帮助 ----------
         val (helpScroll, helpContent) = newPage()
