@@ -703,19 +703,19 @@ class MainActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
             setPadding(0, 0, 0, d(6))
         }
-        // 链接可点击跳转浏览器；autoLink 对 URL 生效，链接色跟随主题
+        // 链接可点击跳转浏览器；autoLink 必须在 setText 之前开启，否则文字不会生成可点击链接
         val openSrc = TextView(this).apply {
-            text = "· 开源地址：https://github.com/SoNazale/BeeFloat\n" +
-                "· 问题反馈：https://github.com/SoNazale/BeeFloat/issues\n" +
-                "· 开源协议：MIT License\n" +
-                "· 搭配推荐：蜜蜂记账 BeeCount\n  github.com/TNT-Likely/BeeCount\n" +
-                "· 抓屏增强：Shizuku Next（与原版 API 兼容）\n  github.com/rushiranpise/Shizuku-Next"
-            textSize = 12.5f
-            setTextColor(colorMuted)
-            setLineSpacing(d(4).toFloat(), 1f)
             autoLinkMask = Linkify.WEB_URLS
             linksClickable = true
             setLinkTextColor(colorAccent)
+            text = "· 开源地址：https://github.com/SoNazale/BeeFloat\n" +
+                "· 问题反馈：https://github.com/SoNazale/BeeFloat/issues\n" +
+                "· 开源协议：MIT License\n" +
+                "· 搭配推荐：蜜蜂记账 BeeCount\n  https://github.com/TNT-Likely/BeeCount\n" +
+                "· 抓屏增强：Shizuku Next（与原版 API 兼容）\n  https://github.com/rushiranpise/Shizuku-Next"
+            textSize = 12.5f
+            setTextColor(colorMuted)
+            setLineSpacing(d(4).toFloat(), 1f)
         }
         openSrcCard.addView(openSrcTitle)
         openSrcCard.addView(openSrc)
