@@ -228,6 +228,13 @@ object UpdateManager {
         }
     }
 
+    // 下载源：直连 GitHub 失败（大陆网络常见）时依次回退到公共加速代理
+    private val DOWNLOAD_MIRRORS = arrayOf(
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+        "https://ghfast.top/"
+    )
+
     private fun downloadAndInstall(
         activity: Activity,
         apkUrl: String,
@@ -236,29 +243,46 @@ object UpdateManager {
     ) {
         onStatus?.invoke("下载中…")
         executor.execute {
-            try {
-                val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
-                dir.listFiles()?.forEach { runCatching { it.delete() } }
-                val file = File(dir, "BeeFloat-$remoteCode.apk")
-                val conn = URL(apkUrl).openConnection() as HttpURLConnection
-                conn.connectTimeout = 15000
-                conn.readTimeout = 60000
-                conn.inputStream.use { input ->
-                    file.outputStream().use { out -> input.copyTo(out) }
+            val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
+            dir.listFiles()?.forEach { runCatching { it.delete() } }
+            val file = File(dir, "BeeFloat-$remoteCode.apk")
+
+            // 构建候选下载源：直连优先，再逐个尝试镜像
+            val candidates = ArrayList<String>()
+            candidates.add(apkUrl)
+            DOWNLOAD_MIRRORS.forEach { candidates.add(it + apkUrl) }
+
+            var lastError: Exception? = null
+            var ok = false
+            for (url in candidates) {
+                try {
+                    val conn = URL(url).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 12000
+                    conn.readTimeout = 60000
+                    conn.instanceFollowRedirects = true
+                    conn.inputStream.use { input ->
+                        file.outputStream().use { out -> input.copyTo(out) }
+                    }
+                    if (file.length() < 100_000L) throw IllegalStateException("下载文件不完整")
+                    ok = true
+                    break
+                } catch (e: Exception) {
+                    lastError = e
                 }
-                if (file.length() < 100_000L) throw IllegalStateException("下载文件不完整")
-                mainHandler.post {
-                    onStatus?.invoke("检查更新")
-                    if (activity.isFinishing || activity.isDestroyed) return@post
+            }
+
+            mainHandler.post {
+                onStatus?.invoke("检查更新")
+                if (activity.isFinishing || activity.isDestroyed) return@post
+                if (ok) {
                     Toast.makeText(activity, "下载完成，准备安装", Toast.LENGTH_SHORT).show()
                     installApk(activity, file)
-                }
-            } catch (e: Exception) {
-                mainHandler.post {
-                    onStatus?.invoke("检查更新")
-                    if (!activity.isFinishing && !activity.isDestroyed) {
-                        Toast.makeText(activity, "下载失败：${e.message}", Toast.LENGTH_LONG).show()
-                    }
+                } else if (!activity.isDestroyed) {
+                    Toast.makeText(
+                        activity,
+                        "下载失败（含镜像源）：${lastError?.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
