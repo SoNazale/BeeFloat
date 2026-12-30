@@ -460,7 +460,10 @@ class CaptureService : Service() {
      *   ③ 透明跳板 GuardTrampoline（shell 可启动 stopped 状态应用，
      *      跳板在后台启动服务后立即退出，用户无感知）
      *   ④ monkey 拉起主界面（最后兜底，保证一定能复活）
-     * 实际采用的拉起方式覆盖写入 /data/local/tmp/beefloat_guard.log。
+     * 关键：每一步执行后用 pidof 实测进程是否真的复活，不信任 am 的退出码
+     * （部分 ROM 上 am 即使失败也返回 0，会导致误判而掉进 monkey 兜底弹主界面）。
+     * 实际采用的拉起方式覆盖写入 /data/local/tmp/beefloat_guard.log；
+     * 每一步的返回信息与报错原文追加到 beefloat_guard_detail 供诊断。
      * 每次部署先按 pidfile 杀掉旧守护再起新的（旧守护杀不到应用也杀不到
      * 它自己，否则升级后会一直跑旧脚本）；循环纯 sleep，CPU 开销趋近于零；
      * 本应用被卸载时守护自动退出。
@@ -473,16 +476,25 @@ class CaptureService : Service() {
                 val pidfile = "/data/local/tmp/beefloat_guard.pid"
                 val log = "/data/local/tmp/beefloat_guard.log"
                 val wake = "/data/local/tmp/beefloat_guard_wake"
+                val detail = "/data/local/tmp/beefloat_guard_detail"
                 val loop = listOf(
                     "while true; do sleep 5",
                     "if ! pm path $pkg >/dev/null 2>&1; then rm -f $pidfile; exit 0; fi",
-                    "if ! pidof $pkg >/dev/null 2>&1; then",
-                    "if am start-foreground-service -n $svc >/dev/null 2>&1; then echo fgs > $log",
-                    "elif am start-service -n $svc >/dev/null 2>&1; then echo svc > $log",
-                    "elif am start -n $pkg/com.beefloat.capture.GuardTrampoline >/dev/null 2>&1; then echo trampoline > $log",
-                    "else monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; echo monkey > $log; date +%s > $wake",
-                    "fi",
-                    "fi",
+                    "if pidof $pkg >/dev/null 2>&1; then continue; fi",
+                    // 进程消失，开始拉起；detail 过大则截断，防止无限增长
+                    "if [ \$(wc -c < $detail 2>/dev/null || echo 0) -gt 8000 ]; then tail -c 4000 $detail > $detail.t && mv $detail.t $detail; fi",
+                    "echo \"== \$(date \"+%m-%d %H:%M:%S\") 检测到进程消失\" >> $detail",
+                    "am start-foreground-service -n $svc 2>&1 | tail -n 1 | sed \"s/^/fgs: /\" >> $detail",
+                    "sleep 1",
+                    "if pidof $pkg >/dev/null 2>&1; then echo fgs > $log; continue; fi",
+                    "am start-service -n $svc 2>&1 | tail -n 1 | sed \"s/^/svc: /\" >> $detail",
+                    "sleep 1",
+                    "if pidof $pkg >/dev/null 2>&1; then echo svc > $log; continue; fi",
+                    "am start -n $pkg/com.beefloat.capture.GuardTrampoline 2>&1 | tail -n 1 | sed \"s/^/跳板: /\" >> $detail",
+                    "sleep 1",
+                    "if pidof $pkg >/dev/null 2>&1; then echo trampoline > $log; continue; fi",
+                    "monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; echo monkey > $log; date +%s > $wake",
+                    "echo \"monkey: 兜底拉起主界面\" >> $detail",
                     "done"
                 ).joinToString("\n")
                 val script = listOf(
@@ -502,7 +514,7 @@ class CaptureService : Service() {
                 val pidfile = "/data/local/tmp/beefloat_guard.pid"
                 val script = listOf(
                     "kill \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null",
-                    "rm -f $pidfile /data/local/tmp/beefloat_guard.log /data/local/tmp/beefloat_guard_wake"
+                    "rm -f $pidfile /data/local/tmp/beefloat_guard.log /data/local/tmp/beefloat_guard_wake /data/local/tmp/beefloat_guard_detail"
                 ).joinToString("\n")
                 ShizukuCapture.execShell(arrayOf("sh", "-c", script), timeoutMs = 5_000)
             }

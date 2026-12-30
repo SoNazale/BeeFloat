@@ -723,6 +723,48 @@ class MainActivity : Activity() {
                 }
             }
             addView(a11yBtn)
+            val guardLogBtn = actionButton("守护日志").apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = d(8) }
+            }
+            guardLogBtn.setOnClickListener {
+                if (!ShizukuCapture.isAuthorized()) {
+                    Toast.makeText(this@MainActivity, "需要 Shizuku 授权才能读取守护日志", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                Thread {
+                    val out = ShizukuCapture.execShell(
+                        arrayOf(
+                            "sh", "-c",
+                            "echo \"【最近拉起方式】\"; " +
+                                "tail -n 5 /data/local/tmp/beefloat_guard.log 2>/dev/null; " +
+                                "echo; echo \"【拉起过程记录】\"; " +
+                                "tail -n 30 /data/local/tmp/beefloat_guard_detail 2>/dev/null; " +
+                                "echo; echo \"【守护进程】\"; " +
+                                "if pidof ${packageName} >/dev/null 2>&1; then echo 应用进程运行中; else echo 应用进程未运行; fi; " +
+                                "if [ -f /data/local/tmp/beefloat_guard.pid ]; then echo 守护进程运行中; else echo 守护进程未运行; fi"
+                        ),
+                        timeoutMs = 3000
+                    )
+                    val text = out?.trim()?.takeUnless { it.isEmpty() }
+                        ?: "暂无日志：守护尚未触发过拉起，或守护未部署。\n清后台杀掉悬浮球等 5 秒后，再回来看。"
+                    runOnUiThread {
+                        UpdateManager.showStyledDialog(
+                            this@MainActivity,
+                            "守护日志",
+                            text,
+                            "复制", "关闭",
+                            onPositive = {
+                                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("guard_log", text))
+                                Toast.makeText(this@MainActivity, "已复制", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    }
+                }.start()
+            }
+            addView(guardLogBtn)
         }, row(14))
 
         // ---------- 帮助 ----------
