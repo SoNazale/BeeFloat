@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.view.Window
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -45,6 +46,10 @@ object UpdateManager {
     /** 用户去系统设置允许安装后，返回应用时自动继续安装 */
     @Volatile
     private var pendingInstallFile: File? = null
+
+    /** 用户取消了本次下载 */
+    @Volatile
+    private var downloadCancelled: Boolean = false
 
     fun currentVersion(activity: Activity): String {
         val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
@@ -241,7 +246,13 @@ object UpdateManager {
         remoteCode: Long,
         onStatus: ((String) -> Unit)? = null
     ) {
+        downloadCancelled = false
         onStatus?.invoke("下载中…")
+        val progress = if (activity.isFinishing || activity.isDestroyed) null
+        else showProgressCard(activity) {
+            downloadCancelled = true
+            onStatus?.invoke("检查更新")
+        }
         executor.execute {
             val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
             dir.listFiles()?.forEach { runCatching { it.delete() } }
@@ -255,25 +266,48 @@ object UpdateManager {
             var lastError: Exception? = null
             var ok = false
             for (url in candidates) {
+                if (downloadCancelled) break
                 try {
                     val conn = URL(url).openConnection() as HttpURLConnection
                     conn.connectTimeout = 12000
                     conn.readTimeout = 60000
                     conn.instanceFollowRedirects = true
                     conn.inputStream.use { input ->
-                        file.outputStream().use { out -> input.copyTo(out) }
+                        val total = conn.contentLengthLong
+                        progress?.let { mainHandler.post { it.update(0L, total) } }
+                        file.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            var done = 0L
+                            var lastPost = 0L
+                            while (true) {
+                                if (downloadCancelled) throw IllegalStateException("已取消")
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                done += n
+                                val now = System.currentTimeMillis()
+                                if (now - lastPost > 150) {
+                                    lastPost = now
+                                    progress?.let { c -> mainHandler.post { c.update(done, total) } }
+                                }
+                            }
+                            progress?.let { c -> mainHandler.post { c.update(done, total) } }
+                        }
                     }
+                    if (downloadCancelled) throw IllegalStateException("已取消")
                     if (file.length() < 100_000L) throw IllegalStateException("下载文件不完整")
                     ok = true
                     break
                 } catch (e: Exception) {
                     lastError = e
+                    if (downloadCancelled) break
                 }
             }
 
             mainHandler.post {
+                progress?.dismiss()
                 onStatus?.invoke("检查更新")
-                if (activity.isFinishing || activity.isDestroyed) return@post
+                if (activity.isFinishing || activity.isDestroyed || downloadCancelled) return@post
                 if (ok) {
                     Toast.makeText(activity, "下载完成，准备安装", Toast.LENGTH_SHORT).show()
                     installApk(activity, file)
@@ -286,6 +320,135 @@ object UpdateManager {
                 }
             }
         }
+    }
+
+    /** 下载进度卡片句柄：update(已下载, 总大小) 供下载线程回调，dismiss 关闭弹窗 */
+    private class ProgressCard(val dialog: Dialog, val update: (Long, Long) -> Unit) {
+        fun dismiss() = runCatching { dialog.dismiss() }
+    }
+
+    /**
+     * miuix 风格下载进度卡片：标题 + 百分比/体积文本 + 水平圆角进度条 + 取消按钮。
+     * 总大小未知（代理服务器未返回 Content-Length）时显示已下载体积，进度条按需退化为静置填充。
+     */
+    private fun showProgressCard(activity: Activity, onCanceled: () -> Unit): ProgressCard {
+        val dp = activity.resources.displayMetrics.density
+        fun d(v: Int) = (v * dp).toInt()
+
+        val dark = FloatingOverlay.resolveDarkTheme(activity)
+        val colorText = if (dark) Color.rgb(240, 240, 242) else Color.rgb(13, 13, 13)
+        val colorBody = if (dark) Color.rgb(160, 164, 172) else Color.rgb(90, 94, 104)
+        val colorMutedBg = if (dark) Color.rgb(40, 40, 46) else Color.rgb(237, 237, 240)
+        val colorCardBg = if (dark) Color.rgb(30, 30, 34) else Color.WHITE
+        val colorAccent = Color.rgb(52, 130, 255)
+
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(colorCardBg)
+                cornerRadius = d(24).toFloat()
+            }
+            setPadding(d(22), d(20), d(22), d(18))
+        }
+        card.addView(TextView(activity).apply {
+            text = "正在下载更新"
+            textSize = 17f
+            setTextColor(colorText)
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        val bodyView = TextView(activity).apply {
+            text = "准备下载…"
+            textSize = 13.5f
+            setTextColor(colorBody)
+            setPadding(0, d(10), 0, d(12))
+        }
+        card.addView(bodyView)
+
+        val fillView = View(activity).apply {
+            background = GradientDrawable().apply {
+                setColor(colorAccent)
+                cornerRadius = d(4).toFloat()
+            }
+        }
+        val track = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply {
+                setColor(colorMutedBg)
+                cornerRadius = d(4).toFloat()
+            }
+            clipToOutline = true
+            addView(fillView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT))
+        }
+        card.addView(track, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, d(8)
+        ))
+
+        val dialog = Dialog(activity)
+        card.addView(TextView(activity).apply {
+            text = "取消"
+            textSize = 14f
+            setTextColor(colorText)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(colorMutedBg)
+                cornerRadius = d(22).toFloat()
+            }
+            setPadding(0, d(12), 0, d(12))
+            setOnClickListener { downloadCancelled = true; dialog.cancel() }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = d(16) })
+
+        val wrapper = FrameLayout(activity).apply { setPadding(d(24), d(24), d(24), d(24)) }
+        wrapper.addView(card, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+        ))
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(wrapper)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.setOnCancelListener {
+            downloadCancelled = true
+            onCanceled()
+        }
+        dialog.show()
+
+        fun mb(bytes: Long) = String.format("%.1f MB", bytes / 1048576.0)
+        val update: (Long, Long) -> Unit = { done, total ->
+            if (activity.isFinishing || activity.isDestroyed) {
+                runCatching { dialog.dismiss() }
+            } else {
+                if (total > 0) {
+                    val pct = ((done * 100) / total).toInt().coerceIn(0, 100)
+                    bodyView.text = "$pct%　${mb(done)} / ${mb(total)}"
+                    val w = track.width
+                    if (w > 0) {
+                        fillView.layoutParams = LinearLayout.LayoutParams(
+                            ((w * done) / total).toInt().coerceAtLeast(d(2)),
+                            LinearLayout.LayoutParams.MATCH_PARENT
+                        )
+                        track.requestLayout()
+                    }
+                } else {
+                    bodyView.text = "已下载 ${mb(done)}"
+                    val w = track.width
+                    if (w > 0 && fillView.layoutParams.width <= 0) {
+                        fillView.layoutParams = LinearLayout.LayoutParams(
+                            (w * 0.35f).toInt(), LinearLayout.LayoutParams.MATCH_PARENT
+                        )
+                        track.requestLayout()
+                    }
+                }
+            }
+        }
+        return ProgressCard(dialog, update)
     }
 
     /** 从「允许安装未知应用」设置页返回后调用，继续安装已下载的包 */
