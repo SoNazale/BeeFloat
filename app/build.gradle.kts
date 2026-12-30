@@ -51,8 +51,8 @@ android {
         signingConfigs {
             create("floating") {
                 storeFile = keystoreFile
-                storePassword = signing.first
-                keyAlias = signing.second
+                keyAlias = signing.first
+                storePassword = signing.second
                 keyPassword = signing.third
             }
         }
