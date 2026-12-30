@@ -142,12 +142,46 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 统一选择条：灰底圆角容器 + 若干选项，全部设置卡片共用同一规格 */
+    private fun segmentBar(vararg btns: Button): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = card(colorBtn2, 18)
+        setPadding(d(3), d(3), d(3), d(3))
+        btns.forEach { addView(it) }
+    }
+
+    /** 选项选中态：选中=卡片色底+主题色字，未选=透明底+灰字 */
+    private fun segmentSelect(btn: Button, selected: Boolean) {
+        btn.background = card(if (selected) colorCard else Color.TRANSPARENT, 16)
+        btn.setTextColor(if (selected) colorAccent else colorMuted)
+    }
+
+    /** 全宽操作按钮：与选择条同圆角同高度，主操作用主题色淡底 */
+    private fun actionButton(label: String): Button = Button(this).apply {
+        text = label
+        textSize = 12.5f
+        isAllCaps = false
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(colorAccent)
+        background = card(colorAccentBg, 16)
+        setPadding(d(6), d(11), d(6), d(11))
+        stateListAnimator = null
+        minWidth = 0
+        minimumWidth = 0
+        setOnTouchListener { v, e ->
+            v.alpha = if (e.actionMasked == MotionEvent.ACTION_DOWN) 0.82f else 1f
+            false
+        }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+
     private fun updateDisplayModeButtons() {
         val half = FloatingOverlay.isHalfHidden(this)
-        halfButton.background = card(if (half) colorCard else Color.TRANSPARENT, 18)
-        halfButton.setTextColor(if (half) colorAccent else colorMuted)
-        fullButton.background = card(if (!half) colorCard else Color.TRANSPARENT, 18)
-        fullButton.setTextColor(if (!half) colorAccent else colorMuted)
+        segmentSelect(halfButton, half)
+        segmentSelect(fullButton, !half)
     }
 
     /** 选中项高亮胶囊背景（参考 InstallerX 等底部导航：选中项包在圆角胶囊里） */
@@ -441,16 +475,9 @@ class MainActivity : Activity() {
         val displayCard = compactCard()
         displayCard.addView(cardTitle("悬浮球显示方式"))
         displayCard.addView(cardHint("松开自动吸附边缘，可随时拖动"))
-        val segment = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = card(colorBtn2, 18)
-            setPadding(d(3), d(3), d(3), d(3))
-        }
         halfButton = segmentButton("半显贴边")
         fullButton = segmentButton("全显贴边")
-        segment.addView(halfButton)
-        segment.addView(fullButton)
+        val segment = segmentBar(halfButton, fullButton)
         // 选项条沉底，两卡选项框等高且底边对齐
         val displayControl = bottomControl()
         displayControl.addView(segment, LinearLayout.LayoutParams(
@@ -462,28 +489,22 @@ class MainActivity : Activity() {
 
         val themeCard = compactCard()
         themeCard.addView(cardTitle("深色模式"))
-        val themeSegment = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = card(colorBtn2, 18)
-            setPadding(d(3), d(3), d(3), d(3))
-        }
         val currentTheme = FloatingOverlay.getAppTheme(this)
-        for ((mode, label) in listOf(
-            FloatingOverlay.THEME_LIGHT to "浅色",
-            FloatingOverlay.THEME_DARK to "深色"
-        )) {
-            val btn = segmentButton(label).apply {
-                background = card(if (currentTheme == mode) colorCard else Color.TRANSPARENT, 16)
-                setTextColor(if (currentTheme == mode) colorAccent else colorMuted)
-                setOnClickListener {
-                    if (FloatingOverlay.getAppTheme(this@MainActivity) == mode) return@setOnClickListener
-                    CaptureService.setAppTheme(this@MainActivity, mode)
-                    recreate()
+        val themeSegment = segmentBar(
+            *listOf(
+                FloatingOverlay.THEME_LIGHT to "浅色",
+                FloatingOverlay.THEME_DARK to "深色"
+            ).map { (mode, label) ->
+                segmentButton(label).apply {
+                    segmentSelect(this, currentTheme == mode)
+                    setOnClickListener {
+                        if (FloatingOverlay.getAppTheme(this@MainActivity) == mode) return@setOnClickListener
+                        CaptureService.setAppTheme(this@MainActivity, mode)
+                        recreate()
+                    }
                 }
-            }
-            themeSegment.addView(btn)
-        }
+            }.toTypedArray()
+        )
         val themeControl = bottomControl()
         themeControl.addView(themeSegment, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -493,7 +514,7 @@ class MainActivity : Activity() {
         ).apply { topMargin = d(8) })
         settingsContent.addView(gridRow(displayCard, themeCard))
 
-        // ---------- 悬浮球大小 | 隐藏后台 ----------
+        // ---------- 悬浮球大小 ----------
         val sizeCard = compactCard()
         val sizeTitleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -534,51 +555,47 @@ class MainActivity : Activity() {
         val hideBgCard = compactCard()
         hideBgCard.addView(cardTitle("隐藏后台"))
         hideBgCard.addView(cardHint("不在最近任务列表显示，避免被误清；注意：隐藏后无法加锁，一键清理会杀掉悬浮球"))
-        val hideBgSwitch = TextView(this).apply {
-            textSize = 12f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(d(12), d(4), d(12), d(4))
-        }
+        val hideBgOffButton = segmentButton("关")
+        val hideBgOnButton = segmentButton("开")
         val hideBgControl = bottomControl()
-        hideBgControl.addView(hideBgSwitch, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        hideBgControl.addView(segmentBar(hideBgOffButton, hideBgOnButton), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
         hideBgCard.addView(hideBgControl, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = d(8) })
         val hideBgPref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         fun updateHideBgSwitch() {
             val on = hideBgPref.getBoolean(KEY_EXCLUDE_RECENTS, false)
-            hideBgSwitch.text = if (on) "开" else "关"
-            hideBgSwitch.background = card(if (on) colorAccent else colorAccentBg, 14)
-            hideBgSwitch.setTextColor(if (on) Color.WHITE else colorAccent)
+            segmentSelect(hideBgOffButton, !on)
+            segmentSelect(hideBgOnButton, on)
         }
         updateHideBgSwitch()
-        hideBgCard.setOnClickListener {
-            val newVal = !hideBgPref.getBoolean(KEY_EXCLUDE_RECENTS, false)
-            hideBgPref.edit().putBoolean(KEY_EXCLUDE_RECENTS, newVal).apply()
+        hideBgOffButton.setOnClickListener {
+            if (!hideBgPref.getBoolean(KEY_EXCLUDE_RECENTS, false)) return@setOnClickListener
+            hideBgPref.edit().putBoolean(KEY_EXCLUDE_RECENTS, false).apply()
+            updateHideBgSwitch()
+            Toast.makeText(this, "已关闭隐藏后台", Toast.LENGTH_SHORT).show()
+        }
+        hideBgOnButton.setOnClickListener {
+            if (hideBgPref.getBoolean(KEY_EXCLUDE_RECENTS, false)) return@setOnClickListener
+            hideBgPref.edit().putBoolean(KEY_EXCLUDE_RECENTS, true).apply()
             updateHideBgSwitch()
             Toast.makeText(
                 this,
-                if (newVal) "已开启隐藏后台，返回桌面后任务将从最近列表移除" else "已关闭隐藏后台",
+                "已开启隐藏后台，返回桌面后任务将从最近列表移除",
                 Toast.LENGTH_SHORT
             ).show()
         }
 
-        // ---------- 记账方式 | 检查更新 + 关于 ----------
+        // ---------- 记账方式 ----------
         val shareModeCard = compactCard()
         shareModeCard.addView(cardTitle("记账方式"))
-        shareModeCard.addView(cardHint("后台自动：解析后自动返回原应用（需 Shizuku）；弹出确认：停留确认入账"))
-        val shareModeSwitch = TextView(this).apply {
-            textSize = 12f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(d(12), d(4), d(12), d(4))
-        }
+        shareModeCard.addView(cardHint("弹出确认：停留确认入账；后台自动：解析后自动返回原应用（需 Shizuku）"))
         val shareModePref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val popModeButton = segmentButton("弹出确认")
+        val autoModeButton = segmentButton("后台自动")
         val shareModeControl = bottomControl()
-        shareModeControl.addView(shareModeSwitch, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.CENTER_HORIZONTAL })
 
         // 自动返回延时：0.1–10 秒，步长 0.1 秒
         val delayLabel = TextView(this).apply {
@@ -609,8 +626,6 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, d(8), 0, 0)
-            // 拦截点击，避免拖动滑杆时触发卡片的模式切换
-            setOnClickListener { }
         }
         delayRow.addView(delayLabel, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -618,30 +633,35 @@ class MainActivity : Activity() {
         delayRow.addView(delaySeek, LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
         ).apply { marginStart = d(8) })
+
+        fun updateShareModeSwitch() {
+            val auto = shareModePref.getBoolean(KEY_AUTO_RETURN, false)
+            segmentSelect(popModeButton, !auto)
+            segmentSelect(autoModeButton, auto)
+        }
+        updateShareModeSwitch()
+        popModeButton.setOnClickListener {
+            if (!shareModePref.getBoolean(KEY_AUTO_RETURN, false)) return@setOnClickListener
+            shareModePref.edit().putBoolean(KEY_AUTO_RETURN, false).apply()
+            updateShareModeSwitch()
+            Toast.makeText(this, "已切换为弹出确认记账", Toast.LENGTH_SHORT).show()
+        }
+        autoModeButton.setOnClickListener {
+            if (shareModePref.getBoolean(KEY_AUTO_RETURN, false)) return@setOnClickListener
+            shareModePref.edit().putBoolean(KEY_AUTO_RETURN, true).apply()
+            updateShareModeSwitch()
+            Toast.makeText(this, "已切换为后台自动记账（需 Shizuku）", Toast.LENGTH_SHORT).show()
+        }
+        // 选择条在上、延时滑杆在下，一起沉底（与同行卡片控件底边对齐）
+        shareModeControl.addView(segmentBar(popModeButton, autoModeButton), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
         shareModeControl.addView(delayRow, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
-
         shareModeCard.addView(shareModeControl, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = d(8) })
-        fun updateShareModeSwitch() {
-            val auto = shareModePref.getBoolean(KEY_AUTO_RETURN, false)
-            shareModeSwitch.text = if (auto) "后台" else "弹出"
-            shareModeSwitch.background = card(if (auto) colorAccent else colorAccentBg, 14)
-            shareModeSwitch.setTextColor(if (auto) Color.WHITE else colorAccent)
-        }
-        updateShareModeSwitch()
-        shareModeCard.setOnClickListener {
-            val newVal = !shareModePref.getBoolean(KEY_AUTO_RETURN, false)
-            shareModePref.edit().putBoolean(KEY_AUTO_RETURN, newVal).apply()
-            updateShareModeSwitch()
-            Toast.makeText(
-                this,
-                if (newVal) "已切换为后台自动记账（需 Shizuku）" else "已切换为弹出确认记账",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
 
         val updateCard = compactCard()
         // 与左侧卡片统一结构：标题在上、说明居中、按钮沉底
@@ -650,20 +670,18 @@ class MainActivity : Activity() {
             "蜜蜂悬浮记账助手 · v${UpdateManager.currentVersion(this@MainActivity)}\n" +
             "截图仅存本机私有目录，不上传云端；识别由本机蜜蜂记账完成。"
         ))
-        updateButton = pill(colorAccentBg, colorAccent, "检查更新").apply {
-            textSize = 12f
-            setPadding(d(12), d(4), d(12), d(4))
-        }
+        updateButton = actionButton("检查更新")
         val updateControl = bottomControl()
         updateControl.addView(updateButton, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
         updateCard.addView(updateControl, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = d(8) })
-        // 记账方式与隐藏后台并排，开关大小位置一致；大小与版本更新并排
-        settingsContent.addView(gridRow(shareModeCard, hideBgCard))
-        settingsContent.addView(gridRow(sizeCard, updateCard))
+        // 网格配对：滑杆对滑杆（记账方式 | 悬浮球大小）、开关对按钮（隐藏后台 | 版本与更新），
+        // 同行两张卡的控件类型与沉底位置一致，视觉整齐
+        settingsContent.addView(gridRow(shareModeCard, sizeCard))
+        settingsContent.addView(gridRow(hideBgCard, updateCard))
 
         // ---------- 后台保活（Shizuku 守护 + 无障碍伪装名，无需手动配置） ----------
         settingsContent.addView(compactCard().apply {
@@ -673,11 +691,10 @@ class MainActivity : Activity() {
                     "电池优化也已在 Shizuku 模式下自动解除（需保持 Shizuku 运行）。" +
                     "可额外开启无障碍防杀（不读取任何屏幕内容，仅尝试进入系统清理豁免名单）。"
             ))
-            val a11yBtn = pill(colorAccentBg, colorAccent, "无障碍防杀", size = 12f, padV = 4).apply {
-                setPadding(d(12), d(4), d(12), d(4))
+            val a11yBtn = actionButton("无障碍防杀").apply {
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = d(6) }
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = d(8) }
             }
             a11yBtn.setOnClickListener {
                 try {
