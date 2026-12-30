@@ -146,9 +146,6 @@ class CaptureService : Service() {
             if (current.show()) {
                 overlayShown = true
                 lastError = null
-                main.post {
-                    Toast.makeText(this, "悬浮球已开启，点「记」即可抓屏记账", Toast.LENGTH_LONG).show()
-                }
             } else {
                 overlayShown = false
                 val detail = current.lastAddError ?: "未知原因"
