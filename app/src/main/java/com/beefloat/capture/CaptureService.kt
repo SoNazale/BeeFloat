@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -82,7 +83,8 @@ class CaptureService : Service() {
             if (useShizuku) {
                 captureMode = "Shizuku"
                 showOverlay()
-                return START_NOT_STICKY
+                // Shizuku 模式无需抓屏授权 token，进程被杀后系统可自动重启并恢复悬浮球
+                return START_STICKY
             }
 
             captureMode = "MediaProjection"
@@ -92,7 +94,12 @@ class CaptureService : Service() {
 
             if (resultCode != Activity.RESULT_OK || data == null) {
                 lastError = "未取得抓屏授权结果"
-                Toast.makeText(this, "未取得抓屏授权结果，请重新授权", Toast.LENGTH_LONG).show()
+                if (intent == null) {
+                    // START_STICKY 重启（无 intent）：抓屏授权随进程失效，发一条可点击恢复的通知
+                    showReviveNotification()
+                } else {
+                    Toast.makeText(this, "未取得抓屏授权结果，请重新授权", Toast.LENGTH_LONG).show()
+                }
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -474,6 +481,34 @@ class CaptureService : Service() {
                 Toast.LENGTH_SHORT
             ).show()
         }, delayMs)
+    }
+
+    /** 抓屏授权随进程失效后，发一条点按即可回到应用重新开启的通知 */
+    private fun showReviveNotification() {
+        val pi = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = Notification.Builder(this, "beefloat_capture")
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("悬浮球已停止")
+            .setContentText("系统清理了后台，点按重新开启悬浮球")
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            getSystemService(NotificationManager::class.java).notify(2, n)
+        }
+    }
+
+    /** 最近任务里划掉卡片时，Shizuku 模式尝试原地重启服务保住悬浮球 */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (useShizuku && isRunning) {
+            runCatching {
+                startService(Intent(this, CaptureService::class.java))
+            }
+        }
     }
 
     override fun onDestroy() {
