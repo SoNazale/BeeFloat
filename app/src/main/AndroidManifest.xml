@@ -11,6 +11,8 @@
     <!-- 应用内检查更新 / 安装 APK -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 后台保活：申请电池不限制 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Android 11+ 需要声明要交互的目标包，才能用 ACTION_SEND setPackage 直达蜜蜂记账 -->
     <queries>

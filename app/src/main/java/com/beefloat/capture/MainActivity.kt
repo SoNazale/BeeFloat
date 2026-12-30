@@ -21,6 +21,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -532,7 +533,7 @@ class MainActivity : Activity() {
 
         val hideBgCard = compactCard()
         hideBgCard.addView(cardTitle("隐藏后台"))
-        hideBgCard.addView(cardHint("不在最近任务列表显示，避免被误清；悬浮球服务不受影响"))
+        hideBgCard.addView(cardHint("不在最近任务列表显示，避免被误清；注意：隐藏后无法加锁，一键清理会杀掉悬浮球"))
         val hideBgSwitch = TextView(this).apply {
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
@@ -663,6 +664,62 @@ class MainActivity : Activity() {
         // 记账方式与隐藏后台并排，开关大小位置一致；大小与版本更新并排
         settingsContent.addView(gridRow(shareModeCard, hideBgCard))
         settingsContent.addView(gridRow(sizeCard, updateCard))
+
+        // ---------- 后台保活 ----------
+        val keepAliveCard = compactCard()
+        keepAliveCard.addView(cardTitle("后台保活"))
+        keepAliveCard.addView(cardHint(
+            "一键清理会杀掉悬浮球。建议：最近任务里下拉本应用卡片加锁；电池设为不限制；部分系统还需允许自启动。"
+        ))
+        val batteryBtn = pill(colorAccentBg, colorAccent, "电池不限制", size = 12f, padV = 4).apply {
+            setPadding(d(12), d(4), d(12), d(4))
+        }
+        batteryBtn.setOnClickListener {
+            val pm = getSystemService(PowerManager::class.java)
+            if (pm.isIgnoringBatteryOptimizations(packageName)) {
+                Toast.makeText(this, "已是电池不限制", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    startActivity(Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:$packageName")
+                    ))
+                } catch (e: Exception) {
+                    Toast.makeText(this, "未能打开电池设置，请到系统设置手动关闭电池优化", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        val detailBtn = pill(colorAccentBg, colorAccent, "应用详情", size = 12f, padV = 4).apply {
+            setPadding(d(12), d(4), d(12), d(4))
+        }
+        detailBtn.setOnClickListener {
+            try {
+                startActivity(Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                ))
+            } catch (e: Exception) {
+                Toast.makeText(this, "未能打开应用详情", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val keepAliveControl = bottomControl()
+        val keepAliveRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        keepAliveRow.addView(batteryBtn, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ).apply { marginEnd = d(6) })
+        keepAliveRow.addView(detailBtn, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ))
+        keepAliveControl.addView(keepAliveRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        keepAliveCard.addView(keepAliveControl, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { topMargin = d(8) })
+        settingsContent.addView(keepAliveCard, row(14))
 
         // ---------- 帮助 ----------
         val (helpScroll, helpContent) = newPage()
