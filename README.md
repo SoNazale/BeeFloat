@@ -2,6 +2,14 @@
 
 安卓悬浮球抓屏记账伴侣：点一下悬浮球，即刻截取当前屏幕并把截图直接分享给[蜜蜂记账（BeeCount）](https://github.com/kaikai928/BeeCount)等目标应用，配合记账凭证截图流程，省去"截屏 → 找图 → 分享"三步操作。
 
+## 效果演示
+
+点击右侧贴边悬浮球 → 抓取当前屏幕 → 自动分享给蜜蜂记账 → 由蜜蜂记账的 AI（智谱 GLM）解析账单内容：
+
+![BeeFloat 演示](docs/demo.gif)
+
+> [完整演示视频（mp4）](https://github.com/SoNazale/BeeFloat/releases/download/v36/BeeFloat-demo.mp4)
+
 ## 功能特性
 
 - **悬浮球常驻**：可拖动、半隐藏贴边、球大小可调，支持跟随系统 / 浅色 / 深色主题
