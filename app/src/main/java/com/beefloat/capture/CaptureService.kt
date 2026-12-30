@@ -84,6 +84,7 @@ class CaptureService : Service() {
             if (useShizuku) {
                 captureMode = "Shizuku"
                 showOverlay()
+                hardenKeepAlive()
                 // Shizuku 模式无需抓屏授权 token，进程被杀后系统可自动重启并恢复悬浮球
                 return START_STICKY
             }
@@ -428,6 +429,24 @@ class CaptureService : Service() {
         val files = dir.listFiles()?.sortedBy { it.lastModified() } ?: return
         if (files.size > 5) {
             files.take(files.size - 5).forEach { runCatching { it.delete() } }
+        }
+    }
+
+    /**
+     * Shizuku 可用时的自动加固（best-effort，静默失败，不影响正常功能）：
+     * - appops 允许后台任意运行：对应系统"允许后台活动"，部分 ROM 的清理逻辑会检查此开关
+     * - 加入 deviceidle 白名单：等同电池不限制，避免被省电机制休眠或冻结
+     */
+    private fun hardenKeepAlive() {
+        captureHandler.post {
+            runCatching {
+                ShizukuCapture.execShell(
+                    arrayOf("cmd", "appops", "set", packageName, "RUN_ANY_IN_BACKGROUND", "allow")
+                )
+                ShizukuCapture.execShell(
+                    arrayOf("cmd", "deviceidle", "whitelist", "+$packageName")
+                )
+            }
         }
     }
 

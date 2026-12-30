@@ -668,9 +668,36 @@ class MainActivity : Activity() {
         // ---------- 后台保活 ----------
         val keepAliveCard = compactCard()
         keepAliveCard.addView(cardTitle("后台保活"))
+        val hiddenBgOn = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_EXCLUDE_RECENTS, false)
         keepAliveCard.addView(cardHint(
-            "一键清理会杀掉悬浮球。建议：开启下方无障碍和通知使用权保活；电池设为不限制；最近任务里加锁。"
+            "一键清理会杀掉悬浮球。建议：开启下方无障碍和通知使用权保活；电池设为不限制；最近任务里加锁。" +
+                if (hiddenBgOn) " ⚠️ 已开启「隐藏后台」：悬浮球不出现在最近任务里，无法加锁，请先关闭它。"
+                else ""
         ))
+        val guideBtn = pill(colorAccentBg, colorAccent, "防清理指南", size = 12f, padV = 4).apply {
+            setPadding(d(12), d(4), d(12), d(4))
+        }
+        guideBtn.setOnClickListener {
+            val hiddenWarn = if (hiddenBgOn)
+                "⚠️ 你已开启「隐藏后台」：悬浮球不在最近任务里，无法加锁，请先到上方开关关闭它。\n\n"
+            else ""
+            UpdateManager.showStyledDialog(
+                this,
+                "防清理指南（荣耀 MagicOS）",
+                "手机管家的「清理加速」会对未加锁的应用强制停止，被强杀的普通应用无法自救，只能靠加锁进白名单：\n\n" +
+                    "① 最近任务加锁（最有效）：最近任务里找到 BeeFloat 卡片，下拉（或长按）卡片 → 点锁图标加锁。" +
+                    "加锁后卡片显示小锁，「一键清理」「清理加速」都会跳过它\n\n" +
+                    "② 应用启动管理：设置 → 应用 → 应用启动管理 → BeeFloat → 关闭「自动管理」→ 允许 自启动/关联启动/后台活动\n\n" +
+                    "③ 省电：点下方「电池不限制」，或手机管家 → 电池 → 更多电池设置里关闭对本应用的限制\n\n" +
+                    "④ 无障碍 + 通知使用权：开启下方两个入口（不读取任何内容，仅提升保活优先级）\n\n" +
+                    hiddenWarn +
+                    "⑤ 开启 Shizuku：进程被系统回收后可自动重启恢复悬浮球（强杀后仍需手动打开一次应用）",
+                "知道了",
+                null,
+                onPositive = {}
+            )
+        }
         val batteryBtn = pill(colorAccentBg, colorAccent, "电池不限制", size = 12f, padV = 4).apply {
             setPadding(d(12), d(4), d(12), d(4))
         }
@@ -747,6 +774,9 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         keepAliveControl.addView(keepAliveRow2, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = d(6) })
+        keepAliveControl.addView(guideBtn, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = d(6) })
         keepAliveCard.addView(keepAliveControl, LinearLayout.LayoutParams(

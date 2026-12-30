@@ -65,7 +65,7 @@ object UpdateManager {
      * miuix 风格弹窗：白色大圆角卡片、标题加粗、正文灰色、底部胶囊按钮。
      * negativeLabel 为 null 时只显示一个主按钮（占满整行）。
      */
-    private fun showStyledDialog(
+    fun showStyledDialog(
         activity: Activity,
         title: String,
         body: String,
