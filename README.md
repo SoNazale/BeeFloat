@@ -21,7 +21,7 @@ BeeFloat 是为 **[蜜蜂记账 BeeCount](https://github.com/TNT-Likely/BeeCount
 | 搭配应用 | 说明 | 获取 |
 |---|---|---|
 | [蜜蜂记账 BeeCount](https://github.com/TNT-Likely/BeeCount) | 本地优先的跨端记账，AI 记账 + 多端同步 | Google Play / 酷安 / [GitHub Releases](https://github.com/TNT-Likely/BeeCount/releases) |
-| [Shizuku](https://github.com/RikkaApps/Shizuku) | 可选，授权后抓屏免重复确认 | [GitHub Releases](https://github.com/RikkaApps/Shizuku/releases) |
+| [Shizuku Next](https://github.com/rushiranpise/Shizuku-Next) | 可选，授权后抓屏免重复确认（Shizuku 增强版，配对更简单、支持多种启动方式） | [GitHub Releases](https://github.com/rushiranpise/Shizuku-Next/releases) |
 
 > 不搭配蜜蜂记账也可以用：任何支持"从相册/分享接收图片"的应用都能作为抓屏目标。
 
@@ -37,7 +37,7 @@ BeeFloat 是为 **[蜜蜂记账 BeeCount](https://github.com/TNT-Likely/BeeCount
 ## 系统要求
 
 - Android 8.0（API 26）及以上
-- 推荐（非必须）安装 [Shizuku](https://github.com/RikkaApps/Shizuku) 以获得免重复授权的稳定抓屏体验
+- 推荐（非必须）安装 [Shizuku Next](https://github.com/rushiranpise/Shizuku-Next)（Shizuku 增强版，与原版 API 兼容）以获得免重复授权的稳定抓屏体验
 
 ## 构建
 
