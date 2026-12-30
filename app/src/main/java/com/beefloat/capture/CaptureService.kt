@@ -488,12 +488,12 @@ class CaptureService : Service() {
     /**
      * Shizuku 守护进程：借 shell 身份启动一个独立的后台监视循环。
      * 守护进程不属于本应用进程，force stop 杀不到它；它每 5 秒检查一次，
-     * 发现本应用进程消失就按序尝试拉起：
-     *   ① am start-foreground-service（直接后台拉服务，无任何界面）
-     *   ② am start-service（兼容形式）
-     *   ③ 透明跳板 GuardTrampoline（shell 可启动 stopped 状态应用，
-     *      跳板在后台启动服务后立即退出，用户无感知）
-     *   ④ monkey 拉起主界面（最后兜底，保证一定能复活）
+     * 发现本应用进程消失就按序尝试拉起（每步后 pidof 实测进程复活与否）：
+     *   ① 透明跳板 GuardTrampoline（首选）：shell 持有 START_ANY_ACTIVITY 可启动
+     *      非导出 Activity；跳板在前台状态启动自己的服务后立即退出，静默无界面
+     *   ② am start-foreground-service / am start-service（后备：服务 exported=false
+     *      时 shell 无权启动，通常失败）
+     *   ③ monkey 拉起主界面（最后兜底，保证一定能复活，会闪现主界面）
      * 关键：每一步执行后用 pidof 实测进程是否真的复活，不信任 am 的退出码
      * （部分 ROM 上 am 即使失败也返回 0，会导致误判而掉进 monkey 兜底弹主界面）。
      * 实际采用的拉起方式覆盖写入 /data/local/tmp/beefloat_guard.log；
@@ -518,15 +518,18 @@ class CaptureService : Service() {
                     // 进程消失，开始拉起；detail 过大则截断，防止无限增长
                     "if [ \$(wc -c < $detail 2>/dev/null || echo 0) -gt 8000 ]; then tail -c 4000 $detail > $detail.t && mv $detail.t $detail; fi",
                     "echo \"== \$(date \"+%m-%d %H:%M:%S\") 检测到进程消失\" >> $detail",
+                    // ① 透明跳板（首选）：shell 持有 START_ANY_ACTIVITY 可启动非导出 Activity，
+                    //    跳板在前台状态拉起自己的服务，静默无界面
+                    "am start -n $pkg/com.beefloat.capture.GuardTrampoline 2>&1 | tail -n 1 | sed \"s/^/跳板: /\" >> $detail",
+                    "sleep 1",
+                    "if pidof $pkg >/dev/null 2>&1; then echo trampoline > $log; continue; fi",
+                    // ② 直接拉服务（服务 exported=false 时 shell 会被拒，留作后备）
                     "am start-foreground-service -n $svc 2>&1 | tail -n 1 | sed \"s/^/fgs: /\" >> $detail",
                     "sleep 1",
                     "if pidof $pkg >/dev/null 2>&1; then echo fgs > $log; continue; fi",
                     "am start-service -n $svc 2>&1 | tail -n 1 | sed \"s/^/svc: /\" >> $detail",
                     "sleep 1",
                     "if pidof $pkg >/dev/null 2>&1; then echo svc > $log; continue; fi",
-                    "am start -n $pkg/com.beefloat.capture.GuardTrampoline 2>&1 | tail -n 1 | sed \"s/^/跳板: /\" >> $detail",
-                    "sleep 1",
-                    "if pidof $pkg >/dev/null 2>&1; then echo trampoline > $log; continue; fi",
                     "monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; echo monkey > $log; date +%s > $wake",
                     "echo \"monkey: 兜底拉起主界面\" >> $detail",
                     "done"

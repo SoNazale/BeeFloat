@@ -4,6 +4,10 @@
 > CI 发布 Release 时会自动提取对应小节作为 Release 说明，应用内"检查更新"弹窗也会展示该内容。
 > 条目顺序为最新在上。
 
+## v1.66 (build 66)
+- 修复弹主界面的真正根因（守护日志确诊）：① CaptureService 是非导出组件，shell 身份无权直接启动，fgs/svc 两级从未成功过；② Manifest 中 GuardTrampoline 类名误写为 .capture.GuardTrampoline，解析成不存在的类，跳板路径从未生效；③ 无障碍服务类名同样写错，「屏幕朗读」一直未真正启用
+- 修复类名后，拉起链改为跳板优先（shell 持有 START_ANY_ACTIVITY 可启动非导出 Activity，静默无界面），fgs/svc 降为后备，monkey 仍是最后兜底
+
 ## v1.65 (build 65)
 - 修复守护拉起后「悬浮球启动失败：SecurityException: Starting FGS with type mediaProjection」循环崩溃：守护刚拉起进程时 Shizuku binder 尚未连接，被误判为非 Shizuku 模式而用了 mediaProjection 类型进前台，但此时投影 token 已失效，被 Android 14 拒绝
 - 现在无投影授权时一律用 specialUse 类型进前台（无 token 校验），并在 1.5 秒后重试 Shizuku 授权，连上即静默恢复悬浮球；彻底失败才发恢复通知，不再崩溃循环、不再 toast 轰炸
