@@ -460,7 +460,10 @@ class CaptureService : Service() {
      *   ③ 透明跳板 GuardTrampoline（shell 可启动 stopped 状态应用，
      *      跳板在后台启动服务后立即退出，用户无感知）
      *   ④ monkey 拉起主界面（最后兜底，保证一定能复活）
-     * 循环本身纯 sleep，CPU 开销趋近于零。本应用被卸载时守护自动退出。
+     * 实际采用的拉起方式覆盖写入 /data/local/tmp/beefloat_guard.log。
+     * 每次部署先按 pidfile 杀掉旧守护再起新的（旧守护杀不到应用也杀不到
+     * 它自己，否则升级后会一直跑旧脚本）；循环纯 sleep，CPU 开销趋近于零；
+     * 本应用被卸载时守护自动退出。
      */
     private fun startShizukuGuardian() {
         captureHandler.post {
@@ -468,22 +471,24 @@ class CaptureService : Service() {
                 val pkg = packageName
                 val svc = "$pkg/com.beefloat.capture.CaptureService"
                 val pidfile = "/data/local/tmp/beefloat_guard.pid"
+                val log = "/data/local/tmp/beefloat_guard.log"
                 val loop = listOf(
                     "while true; do sleep 5",
                     "if ! pm path $pkg >/dev/null 2>&1; then rm -f $pidfile; exit 0; fi",
                     "if ! pidof $pkg >/dev/null 2>&1; then",
-                    "if ! am start-foreground-service -n $svc >/dev/null 2>&1; then",
-                    "if ! am start-service -n $svc >/dev/null 2>&1; then",
-                    "if ! am start -n $pkg/com.beefloat.capture.GuardTrampoline >/dev/null 2>&1; then",
-                    "monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1",
-                    "fi; fi; fi; fi",
+                    "if am start-foreground-service -n $svc >/dev/null 2>&1; then echo fgs > $log",
+                    "elif am start-service -n $svc >/dev/null 2>&1; then echo svc > $log",
+                    "elif am start -n $pkg/com.beefloat.capture.GuardTrampoline >/dev/null 2>&1; then echo trampoline > $log",
+                    "else monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; echo monkey > $log",
+                    "fi",
                     "fi",
                     "done"
                 ).joinToString("\n")
-                val script =
-                    "if [ -f $pidfile ] && kill -0 \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null; then exit 0; fi\n" +
-                        "nohup sh -c '$loop' >/dev/null 2>&1 &\n" +
-                        "echo $! > $pidfile"
+                val script = listOf(
+                    "kill \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null",
+                    "nohup sh -c '$loop' >/dev/null 2>&1 &",
+                    "echo $! > $pidfile"
+                ).joinToString("\n")
                 ShizukuCapture.execShell(arrayOf("sh", "-c", script), timeoutMs = 10_000)
             }
         }
@@ -494,13 +499,11 @@ class CaptureService : Service() {
         captureHandler.post {
             runCatching {
                 val pidfile = "/data/local/tmp/beefloat_guard.pid"
-                ShizukuCapture.execShell(
-                    arrayOf(
-                        "sh", "-c",
-                        "if [ -f $pidfile ]; then kill \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null; rm -f $pidfile; fi"
-                    ),
-                    timeoutMs = 5_000
-                )
+                val script = listOf(
+                    "kill \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null",
+                    "rm -f $pidfile /data/local/tmp/beefloat_guard.log"
+                ).joinToString("\n")
+                ShizukuCapture.execShell(arrayOf("sh", "-c", script), timeoutMs = 5_000)
             }
         }
     }

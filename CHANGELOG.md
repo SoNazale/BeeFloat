@@ -4,6 +4,10 @@
 > CI 发布 Release 时会自动提取对应小节作为 Release 说明，应用内"检查更新"弹窗也会展示该内容。
 > 条目顺序为最新在上。
 
+## v1.56 (build 56)
+- 修复升级后守护进程仍跑旧脚本的问题：部署时按 pidfile 先杀旧实例再起新脚本
+- 新增拉起方式日志（/data/local/tmp/beefloat_guard.log，记录 fgs/svc/trampoline/monkey），便于后续诊断
+
 ## v1.55 (build 55)
 - 移除已被 Shizuku 守护取代的无障碍/通知监听保活及其全部设置 UI（保活卡片精简为说明）
 - 修复守护唤起时弹出应用主界面的问题：新增透明跳板 GuardTrampoline，唤起顺序改为 后台拉服务 → 兼容模式 → 透明跳板 → 主界面兜底，正常情况全程无页面感知
