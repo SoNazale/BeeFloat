@@ -21,6 +21,8 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
@@ -231,6 +233,22 @@ class MainActivity : Activity() {
             && !CaptureService.isRunning
         ) {
             startFlow(autoStart = true)
+        }
+        // 守护进程 monkey 兜底唤起会把主界面带到前台：检测到刚被守护唤起时，
+        // 等悬浮球恢复后自动退回后台，回到之前的应用
+        if (ShizukuCapture.isAuthorized()) {
+            Thread {
+                val out = ShizukuCapture.execShell(
+                    arrayOf("sh", "-c", "cat ${GUARD_WAKE_FILE} 2>/dev/null; rm -f ${GUARD_WAKE_FILE}"),
+                    timeoutMs = 2000
+                )
+                val ts = out?.trim()?.toLongOrNull() ?: 0L
+                if (ts > 0 && System.currentTimeMillis() / 1000 - ts < 30) {
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        if (!isFinishing) moveTaskToBack(true)
+                    }, 1500)
+                }
+            }.start()
         }
         // 手动流程：从悬浮窗授权页返回后继续
         if (pendingContinue) {
@@ -1145,5 +1163,8 @@ class MainActivity : Activity() {
 
         /** 自动返回延时（毫秒），设置页可调 0.1–10 秒 */
         const val KEY_AUTO_RETURN_DELAY = "auto_return_delay_ms"
+
+        /** 守护进程 monkey 兜底唤起时写下的时间戳文件 */
+        const val GUARD_WAKE_FILE = "/data/local/tmp/beefloat_guard_wake"
     }
 }

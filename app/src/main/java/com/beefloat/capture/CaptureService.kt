@@ -472,6 +472,7 @@ class CaptureService : Service() {
                 val svc = "$pkg/com.beefloat.capture.CaptureService"
                 val pidfile = "/data/local/tmp/beefloat_guard.pid"
                 val log = "/data/local/tmp/beefloat_guard.log"
+                val wake = "/data/local/tmp/beefloat_guard_wake"
                 val loop = listOf(
                     "while true; do sleep 5",
                     "if ! pm path $pkg >/dev/null 2>&1; then rm -f $pidfile; exit 0; fi",
@@ -479,7 +480,7 @@ class CaptureService : Service() {
                     "if am start-foreground-service -n $svc >/dev/null 2>&1; then echo fgs > $log",
                     "elif am start-service -n $svc >/dev/null 2>&1; then echo svc > $log",
                     "elif am start -n $pkg/com.beefloat.capture.GuardTrampoline >/dev/null 2>&1; then echo trampoline > $log",
-                    "else monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; echo monkey > $log",
+                    "else monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; echo monkey > $log; date +%s > $wake",
                     "fi",
                     "fi",
                     "done"
@@ -501,7 +502,7 @@ class CaptureService : Service() {
                 val pidfile = "/data/local/tmp/beefloat_guard.pid"
                 val script = listOf(
                     "kill \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null",
-                    "rm -f $pidfile /data/local/tmp/beefloat_guard.log"
+                    "rm -f $pidfile /data/local/tmp/beefloat_guard.log $wake"
                 ).joinToString("\n")
                 ShizukuCapture.execShell(arrayOf("sh", "-c", script), timeoutMs = 5_000)
             }
