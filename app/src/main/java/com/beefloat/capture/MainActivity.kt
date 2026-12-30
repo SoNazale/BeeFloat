@@ -14,6 +14,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.BlurMaskFilter
+import android.text.util.Linkify
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.media.projection.MediaProjectionManager
@@ -271,6 +272,15 @@ class MainActivity : Activity() {
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(d(20), d(20), d(20), d(16))
+            }
+            // 适配系统导航栏 + 悬浮底部导航卡：顶部避开状态栏，底部预留
+            // 导航卡自身高度（约 74dp，含 bottomMargin 20dp）+ 系统导航栏 inset，
+            // 否则手势条 / 三键导航下最后一行卡片会被导航卡遮住
+            ViewCompat.setOnApplyWindowInsetsListener(scroll) { _, insets ->
+                val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+                val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                content.setPadding(d(20), d(20) + top, d(20), d(74) + bottom)
+                insets
             }
             scroll.addView(content)
             pager.addView(scroll)
@@ -622,7 +632,38 @@ class MainActivity : Activity() {
         }
         tipCard.addView(tipTitle)
         tipCard.addView(tips)
-        helpContent.addView(tipCard)
+        helpContent.addView(tipCard, row(14))
+
+        // ---------- 关于与开源 ----------
+        val aboutCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = card(colorCard, 22)
+            setPadding(d(18), d(16), d(18), d(16))
+        }
+        val aboutTitle = TextView(this).apply {
+            text = "关于与开源"
+            textSize = 14f
+            setTextColor(colorText)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, d(6))
+        }
+        // 链接可点击跳转浏览器；autoLink 对 URL 生效，链接色跟随主题
+        val about = TextView(this).apply {
+            text = "· 开源地址：https://github.com/SoNazale/BeeFloat\n" +
+                "· 问题反馈：https://github.com/SoNazale/BeeFloat/issues\n" +
+                "· 开源协议：MIT License\n" +
+                "· 搭配推荐：蜜蜂记账 BeeCount\n  github.com/TNT-Likely/BeeCount\n" +
+                "· 抓屏增强：Shizuku Next（与原版 API 兼容）\n  github.com/rushiranpise/Shizuku-Next"
+            textSize = 12.5f
+            setTextColor(colorMuted)
+            setLineSpacing(d(4).toFloat(), 1f)
+            autoLinkMask = Linkify.WEB_URLS
+            linksClickable = true
+            setLinkTextColor(colorAccent)
+        }
+        aboutCard.addView(aboutTitle)
+        aboutCard.addView(about)
+        helpContent.addView(aboutCard)
 
         root.addView(pager, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
