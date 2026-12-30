@@ -450,8 +450,12 @@ class MainActivity : Activity() {
         fullButton = segmentButton("全显贴边")
         segment.addView(halfButton)
         segment.addView(fullButton)
-        // 选项条撑满卡片剩余高度，两卡内容底边对齐
-        displayCard.addView(segment, LinearLayout.LayoutParams(
+        // 选项条沉底，两卡选项框等高且底边对齐
+        val displayControl = bottomControl()
+        displayControl.addView(segment, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        displayCard.addView(displayControl, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = d(8) })
 
@@ -465,7 +469,6 @@ class MainActivity : Activity() {
         }
         val currentTheme = FloatingOverlay.getAppTheme(this)
         for ((mode, label) in listOf(
-            FloatingOverlay.THEME_SYSTEM to "跟随系统",
             FloatingOverlay.THEME_LIGHT to "浅色",
             FloatingOverlay.THEME_DARK to "深色"
         )) {
@@ -480,7 +483,11 @@ class MainActivity : Activity() {
             }
             themeSegment.addView(btn)
         }
-        themeCard.addView(themeSegment, LinearLayout.LayoutParams(
+        val themeControl = bottomControl()
+        themeControl.addView(themeSegment, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        themeCard.addView(themeControl, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = d(8) })
         settingsContent.addView(gridRow(displayCard, themeCard))
