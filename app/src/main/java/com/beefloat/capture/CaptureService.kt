@@ -23,6 +23,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import android.widget.Toast
@@ -96,7 +97,7 @@ class CaptureService : Service() {
                 lastError = "未取得抓屏授权结果"
                 if (intent == null) {
                     // START_STICKY 重启（无 intent）：抓屏授权随进程失效，发一条可点击恢复的通知
-                    showReviveNotification()
+                    postReviveNotification(this)
                 } else {
                     Toast.makeText(this, "未取得抓屏授权结果，请重新授权", Toast.LENGTH_LONG).show()
                 }
@@ -483,24 +484,6 @@ class CaptureService : Service() {
         }, delayMs)
     }
 
-    /** 抓屏授权随进程失效后，发一条点按即可回到应用重新开启的通知 */
-    private fun showReviveNotification() {
-        val pi = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val n = Notification.Builder(this, "beefloat_capture")
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("悬浮球已停止")
-            .setContentText("系统清理了后台，点按重新开启悬浮球")
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-        runCatching {
-            getSystemService(NotificationManager::class.java).notify(2, n)
-        }
-    }
-
     /** 最近任务里划掉卡片时，Shizuku 模式尝试原地重启服务保住悬浮球 */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
@@ -536,6 +519,45 @@ class CaptureService : Service() {
 
         @Volatile
         private var instance: CaptureService? = null
+
+        @Volatile
+        private var lastReviveAttempt: Long = 0L
+
+        /**
+         * 系统级保活服务（无障碍/通知监听）回调：抓屏服务不在时尝试拉起。
+         * Shizuku 模式可直接重启；抓屏模式授权随进程失效，发一条可点回的通知。
+         */
+        fun revive(context: Context) {
+            if (instance != null) return
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastReviveAttempt < 5000) return
+            lastReviveAttempt = now
+            if (ShizukuCapture.isAuthorized()) {
+                runCatching {
+                    context.startForegroundService(Intent(context, CaptureService::class.java))
+                }
+            } else {
+                postReviveNotification(context)
+            }
+        }
+
+        /** 抓屏授权随进程失效后，发一条点按即可回到应用重新开启的通知 */
+        private fun postReviveNotification(context: Context) {
+            val pi = PendingIntent.getActivity(
+                context, 0, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val n = Notification.Builder(context, "beefloat_capture")
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentTitle("悬浮球已停止")
+                .setContentText("系统清理了后台，点按重新开启悬浮球")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            runCatching {
+                context.getSystemService(NotificationManager::class.java).notify(2, n)
+            }
+        }
 
         @Volatile
         var isRunning: Boolean = false

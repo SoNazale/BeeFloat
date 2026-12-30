@@ -669,7 +669,7 @@ class MainActivity : Activity() {
         val keepAliveCard = compactCard()
         keepAliveCard.addView(cardTitle("后台保活"))
         keepAliveCard.addView(cardHint(
-            "一键清理会杀掉悬浮球。建议：最近任务里下拉本应用卡片加锁；电池设为不限制；部分系统还需允许自启动。"
+            "一键清理会杀掉悬浮球。建议：开启下方无障碍和通知使用权保活；电池设为不限制；最近任务里加锁。"
         ))
         val batteryBtn = pill(colorAccentBg, colorAccent, "电池不限制", size = 12f, padV = 4).apply {
             setPadding(d(12), d(4), d(12), d(4))
@@ -702,6 +702,26 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "未能打开应用详情", Toast.LENGTH_SHORT).show()
             }
         }
+        val a11yBtn = pill(colorAccentBg, colorAccent, "无障碍", size = 12f, padV = 4).apply {
+            setPadding(d(12), d(4), d(12), d(4))
+        }
+        a11yBtn.setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (e: Exception) {
+                Toast.makeText(this, "未能打开无障碍设置", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val notifBtn = pill(colorAccentBg, colorAccent, "通知使用权", size = 12f, padV = 4).apply {
+            setPadding(d(12), d(4), d(12), d(4))
+        }
+        notifBtn.setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            } catch (e: Exception) {
+                Toast.makeText(this, "未能打开通知使用权设置", Toast.LENGTH_SHORT).show()
+            }
+        }
         val keepAliveControl = bottomControl()
         val keepAliveRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -713,9 +733,22 @@ class MainActivity : Activity() {
         keepAliveRow.addView(detailBtn, LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
         ))
+        val keepAliveRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        keepAliveRow2.addView(a11yBtn, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ).apply { marginEnd = d(6) })
+        keepAliveRow2.addView(notifBtn, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ))
         keepAliveControl.addView(keepAliveRow, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
+        keepAliveControl.addView(keepAliveRow2, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = d(6) })
         keepAliveCard.addView(keepAliveControl, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = d(8) })

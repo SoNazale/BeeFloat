@@ -65,6 +65,29 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- 系统级保活：无障碍服务（不读取内容，仅提升优先级并在掉线时拉起） -->
+        <service
+            android:name=".capture.KeepAliveAccessibilityService"
+            android:exported="false"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/keep_alive_accessibility" />
+        </service>
+
+        <!-- 系统级保活：通知监听服务（不读取内容，仅提升优先级并在掉线时拉起） -->
+        <service
+            android:name=".capture.KeepAliveNotificationListener"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>
