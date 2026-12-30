@@ -1,6 +1,6 @@
 # BeeFloat
 
-安卓悬浮球抓屏记账伴侣：点一下悬浮球，即刻截取当前屏幕并把截图直接分享给[蜜蜂记账（BeeCount）](https://github.com/kaikai928/BeeCount)等目标应用，配合记账凭证截图流程，省去"截屏 → 找图 → 分享"三步操作。
+安卓悬浮球抓屏记账伴侣：点一下悬浮球，即刻截取当前屏幕并把截图直接分享给[蜜蜂记账（BeeCount）](https://github.com/TNT-Likely/BeeCount)等目标应用，配合记账凭证截图流程，省去"截屏 → 找图 → 分享"三步操作。
 
 ## 效果演示
 
@@ -9,6 +9,21 @@
 ![BeeFloat 演示](docs/demo.gif)
 
 > [完整演示视频（mp4）](https://github.com/SoNazale/BeeFloat/releases/download/v36/BeeFloat-demo.mp4)
+
+## 推荐搭配：蜜蜂记账
+
+BeeFloat 是为 **[蜜蜂记账 BeeCount](https://github.com/TNT-Likely/BeeCount)** 设计的抓屏辅助工具——悬浮球抓到消费凭证截图后，直接分享给蜜蜂记账，由其内置的 **AI 记账**（自动解析截图金额、时间、类别）一键生成账单，闭环流程如下：
+
+```
+微信/支付宝支付完成 → 点悬浮球抓屏 → 分享给蜜蜂记账 → AI 解析入账
+```
+
+| 搭配应用 | 说明 | 获取 |
+|---|---|---|
+| [蜜蜂记账 BeeCount](https://github.com/TNT-Likely/BeeCount) | 本地优先的跨端记账，AI 记账 + 多端同步 | Google Play / 酷安 / [GitHub Releases](https://github.com/TNT-Likely/BeeCount/releases) |
+| [Shizuku](https://github.com/RikkaApps/Shizuku) | 可选，授权后抓屏免重复确认 | [GitHub Releases](https://github.com/RikkaApps/Shizuku/releases) |
+
+> 不搭配蜜蜂记账也可以用：任何支持"从相册/分享接收图片"的应用都能作为抓屏目标。
 
 ## 功能特性
 
