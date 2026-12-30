@@ -563,7 +563,6 @@ class MainActivity : Activity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
-        settingsContent.addView(gridRow(sizeCard, hideBgCard))
 
         // ---------- 记账方式 | 检查更新 + 关于 ----------
         val shareModeCard = compactCard()
@@ -618,7 +617,9 @@ class MainActivity : Activity() {
         updateCard.addView(updateControl, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = d(8) })
-        settingsContent.addView(gridRow(shareModeCard, updateCard))
+        // 记账方式与隐藏后台并排，开关大小位置一致；大小与版本更新并排
+        settingsContent.addView(gridRow(shareModeCard, hideBgCard))
+        settingsContent.addView(gridRow(sizeCard, updateCard))
 
         // ---------- 帮助 ----------
         val (helpScroll, helpContent) = newPage()
