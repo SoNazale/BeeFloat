@@ -137,7 +137,8 @@ class CaptureService : Service() {
             }
 
             val resultCode = intent!!.getIntExtra(MainActivity.EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
-            val data = intent.getParcelableExtra<Intent>(MainActivity.EXTRA_DATA)
+            // hasProjection 已校验 extras 非空，这里强制非空即可
+            val data = intent.getParcelableExtra<Intent>(MainActivity.EXTRA_DATA)!!
 
             val manager = getSystemService(MediaProjectionManager::class.java)
             val proj = manager.getMediaProjection(resultCode, data)
