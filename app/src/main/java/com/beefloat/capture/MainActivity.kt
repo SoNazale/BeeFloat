@@ -430,6 +430,12 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
+        // 控件容器：占卡片剩余高度并沉底，保证同行两张卡的控件水平对齐
+        fun bottomControl(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.BOTTOM
+        }
+
         // ---------- 悬浮球显示方式 | 深色模式 ----------
         val displayCard = compactCard()
         displayCard.addView(cardTitle("悬浮球显示方式"))
@@ -480,8 +486,7 @@ class MainActivity : Activity() {
         settingsContent.addView(gridRow(displayCard, themeCard))
 
         // ---------- 悬浮球大小 | 隐藏后台 ----------
-        // 内容较少的卡垂直居中，与右侧卡片视觉平衡
-        val sizeCard = compactCard().apply { gravity = Gravity.CENTER_VERTICAL }
+        val sizeCard = compactCard()
         val sizeTitleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -496,6 +501,7 @@ class MainActivity : Activity() {
         }
         sizeTitleRow.addView(sizeValue)
         sizeCard.addView(sizeTitleRow)
+        val sizeControl = bottomControl()
         val sizeSeek = SeekBar(this).apply {
             max = FloatingOverlay.MAX_BALL_SIZE_DP - FloatingOverlay.MIN_BALL_SIZE_DP
             progress = FloatingOverlay.getBallSizeDp(this@MainActivity) - FloatingOverlay.MIN_BALL_SIZE_DP
@@ -510,23 +516,28 @@ class MainActivity : Activity() {
                 CaptureService.setOverlayBallSize(this@MainActivity, dpv)
             }
         })
-        sizeCard.addView(sizeSeek)
+        sizeControl.addView(sizeSeek, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        sizeCard.addView(sizeControl, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { topMargin = d(8) })
 
         val hideBgCard = compactCard()
-        val hideBgTitleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        hideBgTitleRow.addView(cardTitle("隐藏后台"),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        hideBgCard.addView(cardTitle("隐藏后台"))
+        hideBgCard.addView(cardHint("不在最近任务列表显示，避免被误清；悬浮球服务不受影响"))
         val hideBgSwitch = TextView(this).apply {
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(d(12), d(4), d(12), d(4))
         }
-        hideBgTitleRow.addView(hideBgSwitch)
-        hideBgCard.addView(hideBgTitleRow)
-        hideBgCard.addView(cardHint("不在最近任务列表显示，避免被误清；悬浮球服务不受影响"))
+        val hideBgControl = bottomControl()
+        hideBgControl.addView(hideBgSwitch, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        hideBgCard.addView(hideBgControl, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { topMargin = d(8) })
         val hideBgPref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         fun updateHideBgSwitch() {
             val on = hideBgPref.getBoolean(KEY_EXCLUDE_RECENTS, false)
@@ -549,20 +560,20 @@ class MainActivity : Activity() {
 
         // ---------- 记账方式 | 检查更新 + 关于 ----------
         val shareModeCard = compactCard()
-        val shareModeTitleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        shareModeTitleRow.addView(cardTitle("记账方式"),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        shareModeCard.addView(cardTitle("记账方式"))
+        shareModeCard.addView(cardHint("后台自动：解析后自动返回原应用（需 Shizuku）；弹出确认：停留确认入账"))
         val shareModeSwitch = TextView(this).apply {
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(d(12), d(4), d(12), d(4))
         }
-        shareModeTitleRow.addView(shareModeSwitch)
-        shareModeCard.addView(shareModeTitleRow)
-        shareModeCard.addView(cardHint("后台自动：解析后自动返回原应用（需 Shizuku）；弹出确认：停留确认入账"))
+        val shareModeControl = bottomControl()
+        shareModeControl.addView(shareModeSwitch, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        shareModeCard.addView(shareModeControl, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { topMargin = d(8) })
         val shareModePref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         fun updateShareModeSwitch() {
             val auto = shareModePref.getBoolean(KEY_AUTO_RETURN, false)
@@ -583,23 +594,23 @@ class MainActivity : Activity() {
         }
 
         val updateCard = compactCard()
-        // 与左侧卡片统一结构：标题行（标题+右侧小胶囊按钮）+ 说明文字
-        val updateTitleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        updateTitleRow.addView(cardTitle("版本与更新"),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        updateButton = pill(colorAccentBg, colorAccent, "检查更新").apply {
-            textSize = 12f
-            setPadding(d(12), d(4), d(12), d(4))
-        }
-        updateTitleRow.addView(updateButton)
-        updateCard.addView(updateTitleRow)
+        // 与左侧卡片统一结构：标题在上、说明居中、按钮沉底
+        updateCard.addView(cardTitle("版本与更新"))
         updateCard.addView(cardHint(
             "蜜蜂悬浮记账助手 · v${UpdateManager.currentVersion(this@MainActivity)}\n" +
             "截图仅存本机私有目录，不上传云端；识别由本机蜜蜂记账完成。"
         ))
+        updateButton = pill(colorAccentBg, colorAccent, "检查更新").apply {
+            textSize = 12f
+            setPadding(d(12), d(4), d(12), d(4))
+        }
+        val updateControl = bottomControl()
+        updateControl.addView(updateButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        updateCard.addView(updateControl, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { topMargin = d(8) })
         settingsContent.addView(gridRow(shareModeCard, updateCard))
 
         // ---------- 帮助 ----------
