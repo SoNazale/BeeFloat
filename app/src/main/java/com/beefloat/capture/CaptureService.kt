@@ -502,7 +502,7 @@ class CaptureService : Service() {
                 val pidfile = "/data/local/tmp/beefloat_guard.pid"
                 val script = listOf(
                     "kill \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null",
-                    "rm -f $pidfile /data/local/tmp/beefloat_guard.log $wake"
+                    "rm -f $pidfile /data/local/tmp/beefloat_guard.log /data/local/tmp/beefloat_guard_wake"
                 ).joinToString("\n")
                 ShizukuCapture.execShell(arrayOf("sh", "-c", script), timeoutMs = 5_000)
             }
