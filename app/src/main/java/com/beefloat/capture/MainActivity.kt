@@ -573,14 +573,57 @@ class MainActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
             setPadding(d(12), d(4), d(12), d(4))
         }
+        val shareModePref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val shareModeControl = bottomControl()
         shareModeControl.addView(shareModeSwitch, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { gravity = Gravity.CENTER_HORIZONTAL })
+
+        // 自动返回延时：0.1–10 秒，步长 0.1 秒
+        val delayLabel = TextView(this).apply {
+            textSize = 12f
+            setTextColor(colorMuted)
+        }
+        val delaySeek = SeekBar(this).apply {
+            max = 99
+            progress = ((shareModePref.getLong(KEY_AUTO_RETURN_DELAY, 6000L) / 100).toInt() - 1)
+                .coerceIn(0, 99)
+        }
+        fun updateDelayLabel() {
+            delayLabel.text = "返回延时 " +
+                String.format(java.util.Locale.US, "%.1fs", (delaySeek.progress + 1) * 0.1f)
+        }
+        updateDelayLabel()
+        delaySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                updateDelayLabel()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                shareModePref.edit()
+                    .putLong(KEY_AUTO_RETURN_DELAY, (delaySeek.progress + 1) * 100L).apply()
+            }
+        })
+        val delayRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, d(8), 0, 0)
+            // 拦截点击，避免拖动滑杆时触发卡片的模式切换
+            setOnClickListener { }
+        }
+        delayRow.addView(delayLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        delayRow.addView(delaySeek, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ).apply { marginStart = d(8) })
+        shareModeControl.addView(delayRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
         shareModeCard.addView(shareModeControl, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = d(8) })
-        val shareModePref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         fun updateShareModeSwitch() {
             val auto = shareModePref.getBoolean(KEY_AUTO_RETURN, false)
             shareModeSwitch.text = if (auto) "后台" else "弹出"
@@ -1057,5 +1100,8 @@ class MainActivity : Activity() {
         private const val KEY_EXCLUDE_RECENTS = "exclude_from_recents"
         /** 记账方式：true=后台自动（分享后自动返回之前的应用），false=弹出确认（默认） */
         const val KEY_AUTO_RETURN = "auto_return_after_share"
+
+        /** 自动返回延时（毫秒），设置页可调 0.1–10 秒 */
+        const val KEY_AUTO_RETURN_DELAY = "auto_return_delay_ms"
     }
 }

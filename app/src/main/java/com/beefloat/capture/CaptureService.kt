@@ -461,6 +461,9 @@ class CaptureService : Service() {
      * 因此弹出后等待解析完成（默认 6 秒），再自动把之前的应用切回前台。
      */
     private fun scheduleAutoReturn(prevPackage: String?) {
+        // 延时可在设置页调整（0.1–10 秒），默认 6 秒
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, MODE_PRIVATE)
+        val delayMs = prefs.getLong(MainActivity.KEY_AUTO_RETURN_DELAY, AUTO_RETURN_DELAY_MS)
         mainHandler.postDelayed({
             if (!isRunning) return@postDelayed
             if (prevPackage == null) return@postDelayed
@@ -470,7 +473,7 @@ class CaptureService : Service() {
                 if (ok) "已自动返回之前的应用" else "自动返回失败，请手动切换应用",
                 Toast.LENGTH_SHORT
             ).show()
-        }, AUTO_RETURN_DELAY_MS)
+        }, delayMs)
     }
 
     override fun onDestroy() {
