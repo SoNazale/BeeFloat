@@ -4,6 +4,11 @@
 > CI 发布 Release 时会自动提取对应小节作为 Release 说明，应用内"检查更新"弹窗也会展示该内容。
 > 条目顺序为最新在上。
 
+## v1.65 (build 65)
+- 修复守护拉起后「悬浮球启动失败：SecurityException: Starting FGS with type mediaProjection」循环崩溃：守护刚拉起进程时 Shizuku binder 尚未连接，被误判为非 Shizuku 模式而用了 mediaProjection 类型进前台，但此时投影 token 已失效，被 Android 14 拒绝
+- 现在无投影授权时一律用 specialUse 类型进前台（无 token 校验），并在 1.5 秒后重试 Shizuku 授权，连上即静默恢复悬浮球；彻底失败才发恢复通知，不再崩溃循环、不再 toast 轰炸
+- mediaProjection 类型启动万一仍被拒绝，自动降级 specialUse 兜底，服务永不因类型校验崩溃
+
 ## v1.64 (build 64)
 - 修复守护唤起弹主界面的根因：拉起链原来靠 am 命令退出码判断成败，部分 ROM 上即使拉起失败也返回成功，导致误判而掉进 monkey 兜底（必然弹主界面）；现在每一步拉起后用 pidof 实测进程是否复活
 - 新增拉起过程诊断日志（/data/local/tmp/beefloat_guard_detail），记录每一步的返回信息与报错原文

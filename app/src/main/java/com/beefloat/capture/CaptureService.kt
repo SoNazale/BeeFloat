@@ -59,24 +59,51 @@ class CaptureService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * 安全进前台：
+     * - 有有效投影授权的启动用 mediaProjection 类型；
+     * - Shizuku 模式 / 无投影授权一律用 specialUse（无 token 校验，永不抛类型异常）；
+     * - 万一仍被系统拒绝（时序边缘情况），降级 specialUse 重试，服务不能崩。
+     */
+    private fun startForegroundSafe(hasProjection: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            @Suppress("DEPRECATION")
+            startForeground(NOTIFICATION_ID, buildNotification())
+            return
+        }
+        val wantMediaProjection = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            !useShizuku && hasProjection
+        val type = if (wantMediaProjection) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        } else {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        }
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification(), type)
+        } catch (e: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                type != ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            ) {
+                startForeground(NOTIFICATION_ID, buildNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                throw e
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         instance = this
         try {
-            // 先判定抓屏方式再进前台：Android 14+ 启动 mediaProjection 类型 FGS
-            // 必须先持有有效的抓屏授权 token，否则直接抛 SecurityException；
-            // Shizuku 模式不做系统抓屏，改用 specialUse 类型规避该校验。
+            val hasProjection = intent != null &&
+                intent.getIntExtra(MainActivity.EXTRA_RESULT_CODE, Activity.RESULT_CANCELED) == Activity.RESULT_OK &&
+                intent.getParcelableExtra<Intent>(MainActivity.EXTRA_DATA) != null
             useShizuku = ShizukuCapture.isAuthorized()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val type = if (useShizuku && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                } else {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                }
-                startForeground(NOTIFICATION_ID, buildNotification(), type)
-            } else {
-                @Suppress("DEPRECATION")
-                startForeground(NOTIFICATION_ID, buildNotification())
-            }
+            // Android 14+ 启动 mediaProjection 类型 FGS 必须先持有有效的抓屏授权 token，
+            // 否则直接抛 SecurityException 崩掉服务。守护进程刚拉起进程时 Shizuku binder
+            // 可能尚未连上（isAuthorized 短暂为 false），此时没有投影 token，必须用
+            // specialUse 类型启动，绝不让服务因类型校验崩溃。
+            startForegroundSafe(hasProjection)
             isRunning = true
             lastError = null
             lastCaptureError = null
@@ -90,21 +117,27 @@ class CaptureService : Service() {
             }
 
             captureMode = "MediaProjection"
-            val resultCode = intent?.getIntExtra(MainActivity.EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
-                ?: Activity.RESULT_CANCELED
-            val data = intent?.getParcelableExtra<Intent>(MainActivity.EXTRA_DATA)
-
-            if (resultCode != Activity.RESULT_OK || data == null) {
-                lastError = "未取得抓屏授权结果"
-                if (intent == null) {
-                    // START_STICKY 重启（无 intent）：抓屏授权随进程失效，发一条可点击恢复的通知
-                    postReviveNotification(this)
-                } else {
-                    Toast.makeText(this, "未取得抓屏授权结果，请重新授权", Toast.LENGTH_LONG).show()
-                }
-                stopSelf()
-                return START_NOT_STICKY
+            if (!hasProjection) {
+                // 没有投影授权且 Shizuku 未连上：大概率是守护刚拉起的冷启动，
+                // Shizuku binder 还在连接中——延迟重试而不是立刻放弃；
+                // 重试仍失败则安静发恢复通知（用户点按重新授权），不弹 toast 轰炸
+                mainHandler.postDelayed({
+                    if (instance !== this || !isRunning) return@postDelayed
+                    if (ShizukuCapture.isAuthorized()) {
+                        useShizuku = true
+                        captureMode = "Shizuku"
+                        showOverlay()
+                        hardenKeepAlive()
+                    } else {
+                        postReviveNotification(this)
+                        stopSelf()
+                    }
+                }, 1500)
+                return START_STICKY
             }
+
+            val resultCode = intent!!.getIntExtra(MainActivity.EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+            val data = intent.getParcelableExtra<Intent>(MainActivity.EXTRA_DATA)
 
             val manager = getSystemService(MediaProjectionManager::class.java)
             val proj = manager.getMediaProjection(resultCode, data)
