@@ -665,13 +665,28 @@ class MainActivity : Activity() {
         settingsContent.addView(gridRow(shareModeCard, hideBgCard))
         settingsContent.addView(gridRow(sizeCard, updateCard))
 
-        // ---------- 后台保活（Shizuku 守护自动处理，无需任何手动配置） ----------
+        // ---------- 后台保活（Shizuku 守护 + 无障碍伪装名，无需手动配置） ----------
         settingsContent.addView(compactCard().apply {
             addView(cardTitle("后台保活"))
             addView(cardHint(
                 "已内置 Shizuku 守护进程：悬浮球被系统清理杀掉后约 5 秒自动在后台拉起恢复，" +
-                    "电池优化也已在 Shizuku 模式下自动解除（需保持 Shizuku 运行）。"
+                    "电池优化也已在 Shizuku 模式下自动解除（需保持 Shizuku 运行）。" +
+                    "可额外开启无障碍防杀（不读取任何屏幕内容，仅尝试进入系统清理豁免名单）。"
             ))
+            val a11yBtn = pill(colorAccentBg, colorAccent, "无障碍防杀", size = 12f, padV = 4).apply {
+                setPadding(d(12), d(4), d(12), d(4))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = d(6) }
+            }
+            a11yBtn.setOnClickListener {
+                try {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "未能打开无障碍设置", Toast.LENGTH_SHORT).show()
+                }
+            }
+            addView(a11yBtn)
         }, row(14))
 
         // ---------- 帮助 ----------

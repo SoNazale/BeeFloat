@@ -75,6 +75,21 @@
             android:excludeFromRecents="true"
             android:taskAffinity="" />
 
+        <!-- 保活辅助无障碍（空壳，不读取任何内容）：服务名与系统"屏幕朗读"一致，
+             尝试进入厂商 ROM 清理加速豁免名单；恢复悬浮球由 Shizuku 守护进程负责 -->
+        <service
+            android:name=".capture.KeepAliveAccessibilityService"
+            android:exported="false"
+            android:label="屏幕朗读"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/keep_alive_accessibility" />
+        </service>
+
 </application>
 
 </manifest>
