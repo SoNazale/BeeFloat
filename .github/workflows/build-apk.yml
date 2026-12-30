@@ -36,6 +36,17 @@ jobs:
             echo "::warning::未配置 KEYSTORE_BASE64，将回退 debug 签名"
           fi
 
+      - name: 验证签名密码（不显示密码）
+        env:
+          KEYSTORE_PWD: ${{ secrets.KEYSTORE_PWD }}
+        run: |
+          if keytool -list -keystore app/beefloat.jks -storepass "$KEYSTORE_PWD" >/dev/null 2>&1; then
+            echo "✓ KEYSTORE_PWD 正确，密钥可读取"
+          else
+            echo "::error::KEYSTORE_PWD 与密钥不匹配！请确认 Secret 值恰好是 12 个字符 beefloat2026（无引号/空格/换行/全角字符）"
+            exit 1
+          fi
+
       - name: 编译 APK（配置密钥时为正式签名，否则 debug 签名）
         env:
           KEYSTORE_PWD: ${{ secrets.KEYSTORE_PWD }}
