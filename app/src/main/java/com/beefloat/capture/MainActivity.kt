@@ -367,7 +367,14 @@ class MainActivity : Activity() {
         val (settingsScroll, settingsContent) = newPage()
         settingsPage = settingsScroll
         settingsContent.addView(sectionTitle("设置"))
-        settingsContent.addView(sectionSubtitle("悬浮球显示方式与更新"))
+        settingsContent.addView(sectionSubtitle("悬浮球 · 外观 · 应用行为"))
+
+
+
+
+
+
+
 
         val displayCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -410,50 +417,6 @@ class MainActivity : Activity() {
         displayCard.addView(displayHint)
         displayCard.addView(segment)
         settingsContent.addView(displayCard, row(14))
-
-        // ---------- 深色模式 ----------
-        val themeCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = card(colorCard, 22)
-            setPadding(d(18), d(16), d(18), d(16))
-        }
-        themeCard.addView(TextView(this).apply {
-            text = "深色模式"
-            textSize = 14f
-            setTextColor(colorText)
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, 0, 0, d(4))
-        })
-        themeCard.addView(TextView(this).apply {
-            text = "「跟随系统」时随系统深浅色自动切换，悬浮球同步换色"
-            textSize = 11.5f
-            setTextColor(colorMuted)
-            setPadding(0, 0, 0, d(12))
-        })
-        val themeSegment = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = card(colorBtn2, 22)
-            setPadding(d(4), d(4), d(4), d(4))
-        }
-        val currentTheme = FloatingOverlay.getAppTheme(this)
-        for ((mode, label) in listOf(
-            FloatingOverlay.THEME_SYSTEM to "跟随系统",
-            FloatingOverlay.THEME_LIGHT to "浅色",
-            FloatingOverlay.THEME_DARK to "深色"
-        )) {
-            val btn = segmentButton(label).apply {
-                background = card(if (currentTheme == mode) colorCard else Color.TRANSPARENT, 18)
-                setTextColor(if (currentTheme == mode) colorAccent else colorMuted)
-                setOnClickListener {
-                    if (FloatingOverlay.getAppTheme(this@MainActivity) == mode) return@setOnClickListener
-                    CaptureService.setAppTheme(this@MainActivity, mode)
-                    recreate()
-                }
-            }
-            themeSegment.addView(btn)
-        }
-        themeCard.addView(themeSegment)
-        settingsContent.addView(themeCard, row(14))
 
         // ---------- 悬浮球大小 ----------
         val sizeCard = LinearLayout(this).apply {
@@ -503,31 +466,49 @@ class MainActivity : Activity() {
         sizeCard.addView(sizeSeek)
         settingsContent.addView(sizeCard, row(14))
 
-        updateButton = pill(colorBtn2, colorText, "检查更新")
-        settingsContent.addView(updateButton, row(14))
-
-        val aboutCard = LinearLayout(this).apply {
+        // ---------- 深色模式 ----------
+        val themeCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = card(colorCard, 22)
             setPadding(d(18), d(16), d(18), d(16))
         }
-        val aboutTitle = TextView(this).apply {
-            text = "关于 BeeFloat"
+        themeCard.addView(TextView(this).apply {
+            text = "深色模式"
             textSize = 14f
             setTextColor(colorText)
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, 0, 0, d(6))
-        }
-        val about = TextView(this).apply {
-            text = "蜜蜂悬浮记账助手 · v${UpdateManager.currentVersion(this@MainActivity)}\n" +
-                "截图仅存应用私有目录，不上传云端；识别由本机蜜蜂记账完成，图库零残留。"
-            textSize = 12.5f
+            setPadding(0, 0, 0, d(4))
+        })
+        themeCard.addView(TextView(this).apply {
+            text = "「跟随系统」时随系统深浅色自动切换，悬浮球同步换色"
+            textSize = 11.5f
             setTextColor(colorMuted)
-            setLineSpacing(d(3).toFloat(), 1f)
+            setPadding(0, 0, 0, d(12))
+        })
+        val themeSegment = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = card(colorBtn2, 22)
+            setPadding(d(4), d(4), d(4), d(4))
         }
-        aboutCard.addView(aboutTitle)
-        aboutCard.addView(about)
-        settingsContent.addView(aboutCard)
+        val currentTheme = FloatingOverlay.getAppTheme(this)
+        for ((mode, label) in listOf(
+            FloatingOverlay.THEME_SYSTEM to "跟随系统",
+            FloatingOverlay.THEME_LIGHT to "浅色",
+            FloatingOverlay.THEME_DARK to "深色"
+        )) {
+            val btn = segmentButton(label).apply {
+                background = card(if (currentTheme == mode) colorCard else Color.TRANSPARENT, 18)
+                setTextColor(if (currentTheme == mode) colorAccent else colorMuted)
+                setOnClickListener {
+                    if (FloatingOverlay.getAppTheme(this@MainActivity) == mode) return@setOnClickListener
+                    CaptureService.setAppTheme(this@MainActivity, mode)
+                    recreate()
+                }
+            }
+            themeSegment.addView(btn)
+        }
+        themeCard.addView(themeSegment)
+        settingsContent.addView(themeCard, row(14))
 
         // ---------- 隐藏后台开关 ----------
         val hideBgCard = LinearLayout(this).apply {
@@ -577,6 +558,32 @@ class MainActivity : Activity() {
             ).show()
         }
         settingsContent.addView(hideBgCard, row(14))
+
+        updateButton = pill(colorBtn2, colorText, "检查更新")
+        settingsContent.addView(updateButton, row(14))
+
+        val aboutCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = card(colorCard, 22)
+            setPadding(d(18), d(16), d(18), d(16))
+        }
+        val aboutTitle = TextView(this).apply {
+            text = "关于 BeeFloat"
+            textSize = 14f
+            setTextColor(colorText)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, d(6))
+        }
+        val about = TextView(this).apply {
+            text = "蜜蜂悬浮记账助手 · v${UpdateManager.currentVersion(this@MainActivity)}\n" +
+                "截图仅存应用私有目录，不上传云端；识别由本机蜜蜂记账完成，图库零残留。"
+            textSize = 12.5f
+            setTextColor(colorMuted)
+            setLineSpacing(d(3).toFloat(), 1f)
+        }
+        aboutCard.addView(aboutTitle)
+        aboutCard.addView(about)
+        settingsContent.addView(aboutCard)
 
         // ---------- 帮助 ----------
         val (helpScroll, helpContent) = newPage()
