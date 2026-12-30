@@ -244,9 +244,10 @@ class MainActivity : Activity() {
                 )
                 val ts = out?.trim()?.toLongOrNull() ?: 0L
                 if (ts > 0 && System.currentTimeMillis() / 1000 - ts < 30) {
+                    // 服务已在 onResume 流程里启动，稍等片刻让悬浮球先显示，再关闭界面
                     Handler(Looper.getMainLooper()).postDelayed({
-                        if (!isFinishing) moveTaskToBack(true)
-                    }, 1500)
+                        if (!isFinishing) finish()
+                    }, 700)
                 }
             }.start()
         }
