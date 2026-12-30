@@ -1,0 +1,67 @@
+# BeeFloat
+
+安卓悬浮球抓屏记账伴侣：点一下悬浮球，即刻截取当前屏幕并把截图直接分享给[蜜蜂记账（BeeCount）](https://github.com/kaikai928/BeeCount)等目标应用，配合记账凭证截图流程，省去"截屏 → 找图 → 分享"三步操作。
+
+## 功能特性
+
+- **悬浮球常驻**：可拖动、半隐藏贴边、球大小可调，支持跟随系统 / 浅色 / 深色主题
+- **一键抓屏**：点击悬浮球 → 截取当前真实画面 → 保存到应用私有目录 → 通过系统分享面板直发蜜蜂记账
+- **Shizuku 优先**：授权 Shizuku 后使用 `screencap` 抓屏，授权一次长期有效，每帧都是当前真实画面；未授权 Shizuku 时自动回退 MediaProjection 方案
+- **隐私友好**：截图全程不经过 MediaStore，系统相册零残留
+- **应用内更新**：从本仓库 GitHub Releases 检查并下载新版本（tag 约定 `v<versionCode>`，首个 `.apk` 资产为安装包）
+- **更新后自动恢复**：应用被更新替换后悬浮球自动恢复，无需重新开启服务
+
+## 系统要求
+
+- Android 8.0（API 26）及以上
+- 推荐（非必须）安装 [Shizuku](https://github.com/RikkaApps/Shizuku) 以获得免重复授权的稳定抓屏体验
+
+## 构建
+
+### 本地构建
+
+```bash
+# 直接构建（自动使用 debug 签名）
+./gradlew assembleDebug
+```
+
+如需生成与你已安装版本签名一致、可覆盖安装的正式包：
+
+1. 把 `beefloat.jks` 放到 `app/` 目录（不入库）
+2. 在项目根目录创建 `keystore.properties`（已被 .gitignore 排除）：
+
+```properties
+storePassword=你的密码
+keyAlias=beefloat
+keyPassword=你的密码
+```
+
+3. 执行 `./gradlew assembleRelease`
+
+### GitHub Actions 构建
+
+仓库自带 `.github/workflows/build-apk.yml`，手动触发（workflow_dispatch）即可：
+编译 → 上传 Artifact → 自动发布到 GitHub Releases。
+
+> 注意：CI 环境没有签名密钥，产物为 debug 签名 APK，可独立安装但**不能覆盖安装**已由正式密钥签名的版本。
+
+## 项目结构
+
+```
+app/src/main/java/com/beefloat/capture/
+├── MainActivity.kt     # 主界面与设置
+├── CaptureService.kt   # 抓屏前台服务（Shizuku screencap / MediaProjection）
+├── FloatingOverlay.kt  # 悬浮球视图与交互
+├── ShizukuCapture.kt   # Shizuku 抓屏封装
+└── UpdateManager.kt    # 应用内更新（GitHub Releases）
+```
+
+## 免责声明
+
+- 本项目仅供个人记账效率用途，与微信、支付宝、蜜蜂记账等应用官方均无关联
+- 抓屏功能依赖 Android 系统提供的 MediaProjection / 无障碍能力，仅在用户主动点击时截取当前屏幕，不进行任何后台采集
+- 请遵守所在地区法律法规及目标应用的用户协议，因使用本项目产生的任何后果由使用者自行承担
+
+## 开源协议
+
+[MIT](LICENSE)

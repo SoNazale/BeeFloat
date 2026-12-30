@@ -1,0 +1,513 @@
+package com.beefloat.capture
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 抓屏前台服务：
+ * - 优先使用 Shizuku（shell/root 执行 screencap -p），授权长期有效、每帧都是当前真实画面
+ * - 未授权 Shizuku 时回退 MediaProjection
+ * - 点击悬浮球 → 抓屏 → 保存私有 cacheDir/captures → FileProvider + ACTION_SEND 直发蜜蜂记账
+ * - 全程不经过 MediaStore，系统相册零残留
+ */
+class CaptureService : Service() {
+
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var overlay: FloatingOverlay? = null
+    private lateinit var captureHandler: Handler
+    private lateinit var handlerThread: HandlerThread
+    private val capturing = AtomicBoolean(false)
+    @Volatile
+    private var useShizuku: Boolean = false
+
+    override fun onCreate() {
+        super.onCreate()
+        handlerThread = HandlerThread("BeeFloatCapture").apply { start() }
+        captureHandler = Handler(handlerThread.looper)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        instance = this
+        try {
+            // 先判定抓屏方式再进前台：Android 14+ 启动 mediaProjection 类型 FGS
+            // 必须先持有有效的抓屏授权 token，否则直接抛 SecurityException；
+            // Shizuku 模式不做系统抓屏，改用 specialUse 类型规避该校验。
+            useShizuku = ShizukuCapture.isAuthorized()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val type = if (useShizuku && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                }
+                startForeground(NOTIFICATION_ID, buildNotification(), type)
+            } else {
+                @Suppress("DEPRECATION")
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
+            isRunning = true
+            lastError = null
+            lastCaptureError = null
+
+            if (useShizuku) {
+                captureMode = "Shizuku"
+                showOverlay()
+                return START_NOT_STICKY
+            }
+
+            captureMode = "MediaProjection"
+            val resultCode = intent?.getIntExtra(MainActivity.EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+                ?: Activity.RESULT_CANCELED
+            val data = intent?.getParcelableExtra<Intent>(MainActivity.EXTRA_DATA)
+
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                lastError = "未取得抓屏授权结果"
+                Toast.makeText(this, "未取得抓屏授权结果，请重新授权", Toast.LENGTH_LONG).show()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+
+            val manager = getSystemService(MediaProjectionManager::class.java)
+            val proj = manager.getMediaProjection(resultCode, data)
+            if (proj == null) {
+                lastError = "系统未返回抓屏通道，请重新授权"
+                Toast.makeText(this, lastError, Toast.LENGTH_LONG).show()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            projection = proj
+
+            proj.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    lastError = "抓屏授权已失效，请回 BeeFloat 重新授权"
+                    lastCaptureError = lastError
+                    stopSelf()
+                }
+            }, Handler(Looper.getMainLooper()))
+
+            // Android 14+ 会撤销没有活跃 VirtualDisplay 的 MediaProjection token。
+            // 授权成功后立刻建立常驻抓屏通道，点击悬浮球只取一帧，不再重建 VirtualDisplay。
+            startPersistentCapture(proj)
+            showOverlay()
+            return START_NOT_STICKY
+        } catch (e: Exception) {
+            lastError = "${e.javaClass.simpleName}: ${e.message}"
+            overlayShown = false
+            Toast.makeText(this, "悬浮球启动失败：$lastError", Toast.LENGTH_LONG).show()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+    }
+
+    /** 立即显示悬浮球，失败时延迟重试一次；只有真正 addView 成功才报成功 */
+    private fun showOverlay() {
+        val main = Handler(Looper.getMainLooper())
+        fun attempt(retry: Boolean) {
+            val current = overlay ?: FloatingOverlay(this) { captureAndSend() }.also { overlay = it }
+            if (current.show()) {
+                overlayShown = true
+                lastError = null
+                main.post {
+                    Toast.makeText(this, "悬浮球已开启，点「记」即可抓屏记账", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                overlayShown = false
+                val detail = current.lastAddError ?: "未知原因"
+                if (retry) {
+                    main.postDelayed({ attempt(false) }, 400)
+                } else {
+                    lastError = "悬浮球显示失败：$detail（请检查系统「显示在其他应用上层」权限）"
+                    main.post {
+                        Toast.makeText(this, "悬浮球显示失败：$detail", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        attempt(true)
+    }
+
+    private fun buildNotification(): Notification {
+        val channelId = "beefloat_capture"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "BeeFloat 抓屏服务",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "悬浮球抓屏并发送给蜜蜂记账"
+                setShowBadge(false)
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+
+        return Notification.Builder(this, channelId)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("BeeFloat 抓屏服务运行中")
+            .setContentText("点悬浮球「记」，抓屏后直接发给蜜蜂记账")
+            .setOngoing(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .build()
+    }
+
+    /** 点击悬浮球：抓当前这一刻的真实画面，绝不用过时缓存 */
+    private fun captureAndSend() {
+        if (useShizuku) {
+            if (!ShizukuCapture.isAuthorized()) {
+                val msg = "Shizuku 授权已失效，请回 BeeFloat 重新授权"
+                lastCaptureError = msg
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                return
+            }
+            if (!capturing.compareAndSet(false, true)) return
+            overlay?.hide()
+            lastCaptureError = null
+            captureHandler.post { grabViaShizuku() }
+            return
+        }
+
+        val proj = projection
+        if (proj == null || virtualDisplay == null) {
+            val msg = "抓屏通道未就绪，请回 BeeFloat 重新授权"
+            lastCaptureError = msg
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!capturing.compareAndSet(false, true)) return
+        // 抓屏瞬间隐藏悬浮球，避免「记」球盖在账单上影响识别
+        overlay?.hide()
+        lastCaptureError = null
+        captureHandler.post { grabFreshFrame(proj) }
+    }
+
+    /** Shizuku 模式：screencap -p 直接抓当前画面 PNG，分享给蜜蜂记账 */
+    private fun grabViaShizuku() {
+        cleanupOldCaptures()
+        val dir = File(cacheDir, "captures").apply { mkdirs() }
+        val file = File(dir, "capture_${System.currentTimeMillis()}.png")
+        val error = ShizukuCapture.grabPng(file)
+        lastCaptureError = error
+        Handler(Looper.getMainLooper()).post {
+            overlay?.show()
+            if (error == null) {
+                shareWithBeeCount(file, "image/png")
+            } else {
+                Toast.makeText(this, "抓屏失败：$error", Toast.LENGTH_LONG).show()
+            }
+        }
+        capturing.set(false)
+    }
+
+    /**
+     * 点击时在 captureHandler 线程同步释放旧通道并立刻重建，强制系统推送当前画面首帧。
+     * 空闲期间由 startPersistentCapture 保持活跃 VirtualDisplay，防止 Android 14 撤销 token。
+     */
+    private fun grabFreshFrame(proj: MediaProjection) {
+        runCatching { virtualDisplay?.release() }
+        runCatching { imageReader?.close() }
+        virtualDisplay = null
+        imageReader = null
+
+        val (width, height, densityDpi) = screenSizeAndDensity()
+        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+        } else {
+            0
+        }
+        val finished = AtomicBoolean(false)
+        var display: VirtualDisplay? = null
+
+        val finish: (File?, String?) -> Unit = { file, error ->
+            if (finished.compareAndSet(false, true)) {
+                runCatching { display?.release() }
+                runCatching { reader.close() }
+                virtualDisplay = null
+                imageReader = null
+                lastCaptureError = error
+                Handler(Looper.getMainLooper()).post {
+                    overlay?.show()
+                    if (file != null) {
+                        shareWithBeeCount(file)
+                    } else {
+                        Toast.makeText(this, "抓屏失败：$error", Toast.LENGTH_LONG).show()
+                    }
+                }
+                capturing.set(false)
+                startPersistentCapture(proj)
+            }
+        }
+
+        reader.setOnImageAvailableListener({ r ->
+            val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+            val result = try {
+                cleanupOldCaptures()
+                saveJpeg(imageToBitmap(image)) to null
+            } catch (e: Exception) {
+                null to "保存截图失败：${e.javaClass.simpleName}: ${e.message}"
+            } finally {
+                runCatching { image.close() }
+            }
+            finish(result.first, result.second)
+        }, captureHandler)
+
+        try {
+            display = proj.createVirtualDisplay(
+                "BeeFloatFresh",
+                width,
+                height,
+                densityDpi,
+                flags,
+                reader.surface,
+                null,
+                null
+            )
+            virtualDisplay = display
+            imageReader = reader
+            captureHandler.postDelayed({ finish(null, "未取得当前画面，请重试") }, 4000)
+        } catch (e: SecurityException) {
+            finish(null, "抓屏授权已失效，请回 BeeFloat 重新授权")
+            stopSelf()
+        } catch (e: Exception) {
+            finish(null, "${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    /**
+     * 空闲期常驻 VirtualDisplay + ImageReader，只消费帧不解码，保住 Android 14 的授权 token。
+     */
+    private fun startPersistentCapture(proj: MediaProjection, autoMirror: Boolean = true) {
+        val (width, height, densityDpi) = screenSizeAndDensity()
+        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+        val flags = if (autoMirror && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+        } else {
+            0
+        }
+        val firstFrame = AtomicBoolean(false)
+
+        reader.setOnImageAvailableListener({ r ->
+            firstFrame.set(true)
+            r.acquireLatestImage()?.close()
+        }, captureHandler)
+
+        try {
+            val display = proj.createVirtualDisplay(
+                "BeeFloatCapture",
+                width,
+                height,
+                densityDpi,
+                flags,
+                reader.surface,
+                null,
+                null
+            )
+            virtualDisplay = display
+            imageReader = reader
+
+            captureHandler.postDelayed({
+                if (!firstFrame.get() && autoMirror && imageReader === reader) {
+                    runCatching { display.release() }
+                    runCatching { reader.close() }
+                    startPersistentCapture(proj, autoMirror = false)
+                }
+            }, 4000)
+        } catch (e: SecurityException) {
+            val msg = "抓屏授权已失效，请回 BeeFloat 重新授权"
+            lastError = msg
+            lastCaptureError = msg
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+            stopSelf()
+        } catch (e: Exception) {
+            val msg = "抓屏通道启动失败：${e.javaClass.simpleName}: ${e.message}"
+            lastError = msg
+            lastCaptureError = msg
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+            stopSelf()
+        }
+    }
+
+    private fun screenSizeAndDensity(): Triple<Int, Int, Int> {
+        val windowManager = getSystemService(WindowManager::class.java)
+        val densityDpi = resources.displayMetrics.densityDpi
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            Triple(bounds.width(), bounds.height(), densityDpi)
+        } else {
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getMetrics(metrics)
+            Triple(metrics.widthPixels, metrics.heightPixels, densityDpi)
+        }
+    }
+
+    /** 处理 RGBA_8888 的 rowStride / pixelStride，避免截图出现错位或花屏 */
+    private fun imageToBitmap(image: Image): Bitmap {
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val width = image.width
+        val height = image.height
+
+        val bytes = ByteArray(buffer.remaining())
+        buffer.get(bytes)
+        val pixels = IntArray(width * height)
+
+        for (y in 0 until height) {
+            val rowStart = y * rowStride
+            for (x in 0 until width) {
+                val index = rowStart + x * pixelStride
+                if (index + 2 >= bytes.size) continue
+                val r = bytes[index].toInt() and 0xFF
+                val g = bytes[index + 1].toInt() and 0xFF
+                val b = bytes[index + 2].toInt() and 0xFF
+                val a = if (pixelStride >= 4 && index + 3 < bytes.size) {
+                    bytes[index + 3].toInt() and 0xFF
+                } else {
+                    255
+                }
+                pixels[y * width + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun saveJpeg(bitmap: Bitmap): File {
+        val dir = File(cacheDir, "captures").apply { mkdirs() }
+        val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+        file.outputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+        }
+        return file
+    }
+
+    private fun cleanupOldCaptures() {
+        val dir = File(cacheDir, "captures")
+        val files = dir.listFiles()?.sortedBy { it.lastModified() } ?: return
+        if (files.size > 5) {
+            files.take(files.size - 5).forEach { runCatching { it.delete() } }
+        }
+    }
+
+    /** 直接把图片分享给蜜蜂记账：对应其 MainActivity 的 ACTION_SEND 图片分享入口 */
+    private fun shareWithBeeCount(file: File, mime: String = "image/jpeg") {
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            addCategory(Intent.CATEGORY_DEFAULT)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            setPackage(BEE_COUNT_PACKAGE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "未安装蜜蜂记账，请先安装 GitHub 版 APK", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onDestroy() {
+        overlay?.hide()
+        runCatching { virtualDisplay?.release() }
+        runCatching { imageReader?.close() }
+        runCatching { projection?.stop() }
+        handlerThread.quitSafely()
+        capturing.set(false)
+        isRunning = false
+        overlayShown = false
+        captureMode = "-"
+        useShizuku = false
+        if (instance === this) instance = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val NOTIFICATION_ID = 1
+        private const val BEE_COUNT_PACKAGE = "com.tntlikely.beecount"
+
+        @Volatile
+        private var instance: CaptureService? = null
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        @Volatile
+        var overlayShown: Boolean = false
+            private set
+
+        @Volatile
+        var lastError: String? = null
+            private set
+
+        @Volatile
+        var lastCaptureError: String? = null
+            private set
+
+        @Volatile
+        var captureMode: String = "-"
+            private set
+
+        /** 切换悬浮球半隐藏/全显；服务未运行时也持久化，供下次开启生效 */
+        fun setOverlayHalfHidden(context: Context, enabled: Boolean) {
+            FloatingOverlay.saveHalfHidden(context, enabled)
+            instance?.overlay?.setHalfHidden(enabled)
+        }
+
+        /** 悬浮球大小变化后实时刷新；服务未运行时也持久化，供下次开启生效 */
+        fun setOverlayBallSize(context: Context, sizeDp: Int) {
+            FloatingOverlay.saveBallSizeDp(context, sizeDp)
+            instance?.overlay?.refreshSize()
+        }
+
+        /** 深浅色主题变化：持久化偏好并实时刷新悬浮球配色 */
+        fun setAppTheme(context: Context, mode: String) {
+            FloatingOverlay.saveAppTheme(context, mode)
+            instance?.overlay?.refreshTheme()
+        }
+
+        /** 服务仍在运行但悬浮球消失时，无需重新抓屏授权，直接重新 addView */
+        fun reattachOverlay(): String? {
+            val service = instance ?: return "抓屏服务未运行，请先点「授权抓屏并开启悬浮球」"
+            if (!service.useShizuku && (service.projection == null || service.virtualDisplay == null)) {
+                return "抓屏授权已失效，请回 BeeFloat 重新授权"
+            }
+            service.showOverlay()
+            return null
+        }
+    }
+}

@@ -1,0 +1,320 @@
+package com.beefloat.capture
+
+import android.app.Activity
+import android.app.Dialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.Window
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+/**
+ * 应用内更新：从 GitHub Releases 检查版本号，下载新 APK 后调起系统安装器。
+ * 约定：Release 的 tag 为 v<versionCode>（如 v36），首个 .apk 资产即为安装包，
+ * Release 描述（body）作为更新说明展示。
+ * Android 普通应用无法静默替换自身代码，安装最后一步需系统确认（首次还需允许安装未知应用）。
+ * 弹窗使用 miuix / HyperOS 风格自定义卡片（白色大圆角 + 胶囊按钮），不用系统 AlertDialog。
+ */
+object UpdateManager {
+
+    private const val RELEASE_API_URL =
+        "https://api.github.com/repos/SoNazale/BeeFloat/releases/latest"
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** 用户去系统设置允许安装后，返回应用时自动继续安装 */
+    @Volatile
+    private var pendingInstallFile: File? = null
+
+    fun currentVersion(activity: Activity): String {
+        val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        return "${info.versionName} (build ${PackageInfoCompat.getLongVersionCode(info)})"
+    }
+
+    private fun currentVersionCode(activity: Activity): Long {
+        val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        return PackageInfoCompat.getLongVersionCode(info)
+    }
+
+    /**
+     * miuix 风格弹窗：白色大圆角卡片、标题加粗、正文灰色、底部胶囊按钮。
+     * negativeLabel 为 null 时只显示一个主按钮（占满整行）。
+     */
+    private fun showStyledDialog(
+        activity: Activity,
+        title: String,
+        body: String,
+        positiveLabel: String,
+        negativeLabel: String?,
+        onPositive: () -> Unit,
+        onNegative: (() -> Unit)? = null
+    ) {
+        val dp = activity.resources.displayMetrics.density
+        fun d(v: Int) = (v * dp).toInt()
+
+        // 深色模式：跟随应用的主题设置（跟随系统 / 浅色 / 深色），与主界面一致
+        val dark = FloatingOverlay.resolveDarkTheme(activity)
+        val colorText = if (dark) Color.rgb(240, 240, 242) else Color.rgb(13, 13, 13)
+        val colorBody = if (dark) Color.rgb(160, 164, 172) else Color.rgb(90, 94, 104)
+        val colorMutedBg = if (dark) Color.rgb(40, 40, 46) else Color.rgb(237, 237, 240)
+        val colorCardBg = if (dark) Color.rgb(30, 30, 34) else Color.WHITE
+        val colorAccent = Color.rgb(52, 130, 255)
+
+        fun pill(colorBg: Int, colorText: Int, label: String): TextView = TextView(activity).apply {
+            text = label
+            textSize = 14f
+            setTextColor(colorText)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(colorBg)
+                cornerRadius = d(22).toFloat()
+            }
+            setPadding(0, d(12), 0, d(12))
+        }
+
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(colorCardBg)
+                cornerRadius = d(24).toFloat()
+            }
+            setPadding(d(22), d(20), d(22), d(18))
+        }
+
+        val titleView = TextView(activity).apply {
+            text = title
+            textSize = 17f
+            setTextColor(colorText)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        card.addView(titleView)
+
+        val bodyView = TextView(activity).apply {
+            text = body
+            textSize = 13.5f
+            setTextColor(colorBody)
+            setLineSpacing(d(2).toFloat(), 1f)
+            setPadding(0, d(10), 0, 0)
+        }
+        card.addView(bodyView)
+
+        val dialog = Dialog(activity)
+        val actions = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, d(18), 0, 0)
+        }
+        fun close() = runCatching { dialog.dismiss() }
+        if (negativeLabel != null) {
+            val neg = pill(colorMutedBg, colorText, negativeLabel).apply {
+                setOnClickListener { close(); onNegative?.invoke() }
+            }
+            val pos = pill(colorAccent, Color.WHITE, positiveLabel).apply {
+                setOnClickListener { close(); onPositive() }
+            }
+            actions.addView(neg, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            actions.addView(pos, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = d(10)
+            })
+        } else {
+            val pos = pill(colorAccent, Color.WHITE, positiveLabel).apply {
+                setOnClickListener { close(); onPositive() }
+            }
+            actions.addView(pos, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        card.addView(actions)
+
+        val wrapper = FrameLayout(activity).apply {
+            val pad = d(24)
+            setPadding(pad, pad, pad, pad)
+        }
+        wrapper.addView(card, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(wrapper)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+    }
+
+    /**
+     * @param silentIfUpToDate 已是最新版本时是否不弹提示（启动时自动检查用）
+     * @param onStatus 按钮状态回调："检查更新" / "检查中…" / "下载中…"
+     */
+    fun checkAndPrompt(
+        activity: Activity,
+        silentIfUpToDate: Boolean = false,
+        onStatus: ((String) -> Unit)? = null
+    ) {
+        onStatus?.invoke("检查中…")
+        executor.execute {
+            try {
+                val conn = URL(RELEASE_API_URL).openConnection() as HttpURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                val text = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+                val obj = JSONObject(text)
+                val remoteCode = obj.optString("tag_name", "").removePrefix("v").toLongOrNull() ?: 0L
+                val remoteName = obj.optString("name", "")
+                var apkUrl = ""
+                obj.optJSONArray("assets")?.let { assets ->
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.getJSONObject(i)
+                        val url = asset.optString("browser_download_url", "")
+                        if (url.endsWith(".apk")) { apkUrl = url; break }
+                    }
+                }
+                val notes = obj.optString("body", "")
+
+                mainHandler.post {
+                    onStatus?.invoke("检查更新")
+                    if (activity.isFinishing || activity.isDestroyed) return@post
+                    if (remoteCode > currentVersionCode(activity) && apkUrl.startsWith("https://")) {
+                        showStyledDialog(
+                            activity,
+                            "发现新版本 $remoteName (build $remoteCode)",
+                            "当前版本：${currentVersion(activity)}\n\n更新内容：\n$notes",
+                            "立即更新",
+                            "稍后",
+                            onPositive = { downloadAndInstall(activity, apkUrl, remoteCode, onStatus) }
+                        )
+                    } else if (!silentIfUpToDate) {
+                        Toast.makeText(
+                            activity,
+                            "已是最新版本 ${currentVersion(activity)}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    onStatus?.invoke("检查更新")
+                    if (!silentIfUpToDate && !activity.isFinishing && !activity.isDestroyed) {
+                        Toast.makeText(activity, "检查更新失败：${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun downloadAndInstall(
+        activity: Activity,
+        apkUrl: String,
+        remoteCode: Long,
+        onStatus: ((String) -> Unit)? = null
+    ) {
+        onStatus?.invoke("下载中…")
+        executor.execute {
+            try {
+                val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
+                dir.listFiles()?.forEach { runCatching { it.delete() } }
+                val file = File(dir, "BeeFloat-$remoteCode.apk")
+                val conn = URL(apkUrl).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15000
+                conn.readTimeout = 60000
+                conn.inputStream.use { input ->
+                    file.outputStream().use { out -> input.copyTo(out) }
+                }
+                if (file.length() < 100_000L) throw IllegalStateException("下载文件不完整")
+                mainHandler.post {
+                    onStatus?.invoke("检查更新")
+                    if (activity.isFinishing || activity.isDestroyed) return@post
+                    Toast.makeText(activity, "下载完成，准备安装", Toast.LENGTH_SHORT).show()
+                    installApk(activity, file)
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    onStatus?.invoke("检查更新")
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        Toast.makeText(activity, "下载失败：${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    /** 从「允许安装未知应用」设置页返回后调用，继续安装已下载的包 */
+    fun resumePendingInstall(activity: Activity) {
+        val file = pendingInstallFile ?: return
+        if (!file.exists()) {
+            pendingInstallFile = null
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !activity.packageManager.canRequestPackageInstalls()
+        ) return
+        pendingInstallFile = null
+        installApk(activity, file)
+    }
+
+    private fun installApk(activity: Activity, file: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !activity.packageManager.canRequestPackageInstalls()
+        ) {
+            pendingInstallFile = file
+            showStyledDialog(
+                activity,
+                "需要允许安装未知应用",
+                "请在系统设置中允许 BeeFloat 安装 APK，返回本页后会自动继续安装。",
+                "去设置",
+                "取消",
+                onPositive = {
+                    activity.startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:${activity.packageName}")
+                        )
+                    )
+                },
+                onNegative = { pendingInstallFile = null }
+            )
+            return
+        }
+
+        val uri = FileProvider.getUriForFile(
+            activity,
+            "${activity.packageName}.fileprovider",
+            file
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            activity.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(activity, "无法打开安装器：${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+}
