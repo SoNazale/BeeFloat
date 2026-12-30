@@ -635,12 +635,12 @@ class MainActivity : Activity() {
         helpContent.addView(tipCard, row(14))
 
         // ---------- 关于与开源 ----------
-        val aboutCard = LinearLayout(this).apply {
+        val openSrcCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = card(colorCard, 22)
             setPadding(d(18), d(16), d(18), d(16))
         }
-        val aboutTitle = TextView(this).apply {
+        val openSrcTitle = TextView(this).apply {
             text = "关于与开源"
             textSize = 14f
             setTextColor(colorText)
@@ -648,7 +648,7 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, d(6))
         }
         // 链接可点击跳转浏览器；autoLink 对 URL 生效，链接色跟随主题
-        val about = TextView(this).apply {
+        val openSrc = TextView(this).apply {
             text = "· 开源地址：https://github.com/SoNazale/BeeFloat\n" +
                 "· 问题反馈：https://github.com/SoNazale/BeeFloat/issues\n" +
                 "· 开源协议：MIT License\n" +
@@ -661,9 +661,9 @@ class MainActivity : Activity() {
             linksClickable = true
             setLinkTextColor(colorAccent)
         }
-        aboutCard.addView(aboutTitle)
-        aboutCard.addView(about)
-        helpContent.addView(aboutCard)
+        openSrcCard.addView(openSrcTitle)
+        openSrcCard.addView(openSrc)
+        helpContent.addView(openSrcCard)
 
         root.addView(pager, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
