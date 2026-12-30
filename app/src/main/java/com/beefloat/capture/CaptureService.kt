@@ -166,14 +166,15 @@ class CaptureService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val channelId = "beefloat_capture"
+        // 静默通道：IMPORTANCE_NONE 让常驻通知不出现在通知栏，前台服务照常运行
+        val channelId = "beefloat_silent"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "BeeFloat 抓屏服务",
-                NotificationManager.IMPORTANCE_LOW
+                "BeeFloat 静默运行",
+                NotificationManager.IMPORTANCE_NONE
             ).apply {
-                description = "悬浮球抓屏并发送给蜜蜂记账"
+                description = "悬浮球后台运行占位通知，不在通知栏显示"
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -184,6 +185,8 @@ class CaptureService : Service() {
             .setContentTitle("BeeFloat 抓屏服务运行中")
             .setContentText("点悬浮球「记」，抓屏后直接发给蜜蜂记账")
             .setOngoing(true)
+            .setPriority(Notification.PRIORITY_MIN)
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .setCategory(Notification.CATEGORY_SERVICE)
             .build()
     }
