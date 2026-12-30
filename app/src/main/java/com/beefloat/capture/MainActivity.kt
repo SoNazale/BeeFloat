@@ -559,6 +559,55 @@ class MainActivity : Activity() {
         }
         settingsContent.addView(hideBgCard, row(14))
 
+        // ---------- 记账方式：弹出确认 / 后台自动 ----------
+        val shareModeCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = card(colorCard, 22)
+            setPadding(d(18), d(16), d(18), d(16))
+        }
+        val shareModeTitleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        shareModeTitleRow.addView(TextView(this).apply {
+            text = "记账方式"
+            textSize = 14f
+            setTextColor(colorText)
+            setTypeface(typeface, Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val shareModeSwitch = TextView(this).apply {
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(d(14), d(5), d(14), d(5))
+        }
+        shareModeTitleRow.addView(shareModeSwitch)
+        shareModeCard.addView(shareModeTitleRow)
+        shareModeCard.addView(TextView(this).apply {
+            text = "后台自动：分享给蜜蜂记账解析后（约 6 秒）自动返回你之前的应用，需 Shizuku；弹出确认：停留在蜜蜂记账，由你确认入账"
+            textSize = 11.5f
+            setTextColor(colorMuted)
+            setPadding(0, d(4), 0, 0)
+        })
+        val shareModePref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        fun updateShareModeSwitch() {
+            val auto = shareModePref.getBoolean(KEY_AUTO_RETURN, false)
+            shareModeSwitch.text = if (auto) "后台" else "弹出"
+            shareModeSwitch.background = card(if (auto) colorAccent else colorAccentBg, 14)
+            shareModeSwitch.setTextColor(if (auto) Color.WHITE else colorAccent)
+        }
+        updateShareModeSwitch()
+        shareModeCard.setOnClickListener {
+            val newVal = !shareModePref.getBoolean(KEY_AUTO_RETURN, false)
+            shareModePref.edit().putBoolean(KEY_AUTO_RETURN, newVal).apply()
+            updateShareModeSwitch()
+            Toast.makeText(
+                this,
+                if (newVal) "已切换为后台自动记账（需 Shizuku）" else "已切换为弹出确认记账",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        settingsContent.addView(shareModeCard, row(14))
+
         updateButton = pill(colorBtn2, colorText, "检查更新")
         settingsContent.addView(updateButton, row(14))
 
@@ -1013,10 +1062,12 @@ class MainActivity : Activity() {
         const val EXTRA_DATA = "data"
 
         /** 应用级偏好：自动恢复悬浮球、隐藏后台开关 */
-        private const val PREFS_NAME = "beefloat_prefs"
+        const val PREFS_NAME = "beefloat_prefs"
         /** 上次离开界面时服务是否在运行（供更新/重启后自动恢复悬浮球） */
         private const val KEY_WAS_RUNNING = "was_service_running"
         /** 隐藏后台：离开界面时把任务从最近列表移除 */
         private const val KEY_EXCLUDE_RECENTS = "exclude_from_recents"
+        /** 记账方式：true=后台自动（分享后自动返回之前的应用），false=弹出确认（默认） */
+        const val KEY_AUTO_RETURN = "auto_return_after_share"
     }
 }

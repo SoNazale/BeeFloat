@@ -82,6 +82,92 @@ object ShizukuCapture {
         return error ?: "screencap 未生成图片"
     }
 
+    /** Shizuku 已连接且已授权，可以执行 shell 命令 */
+    fun shellAvailable(): Boolean = isAuthorized()
+
+    /** 以 shell 身份执行命令并等待退出，返回标准输出；失败返回 null */
+    fun execShell(cmd: Array<String>, timeoutMs: Long = 8000): String? {
+        val service = try {
+            val binder = Shizuku.getBinder()
+            if (binder == null || !binder.pingBinder()) return null
+            IShizukuService.Stub.asInterface(binder)
+        } catch (_: Throwable) {
+            return null
+        }
+        var proc: IRemoteProcess? = null
+        return try {
+            proc = service.newProcess(cmd, null, null) ?: return null
+            val out = StringBuilder()
+            val outThread = Thread {
+                try {
+                    val fd = proc.inputStream
+                    if (fd != null) {
+                        ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { reader ->
+                            reader.forEachLine { out.append(it).append('\n') }
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            outThread.start()
+            proc.waitFor()
+            outThread.join(1000)
+            if (out.isNotEmpty()) out.toString() else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { proc?.destroy() }
+        }
+    }
+
+    /** 通过 dumpsys 读取当前前台应用包名（优先 mResumedActivity，回退 mCurrentFocus） */
+    fun foregroundPackage(): String? {
+        val resumed = execShell(arrayOf("dumpsys", "activity", "activities"))
+        if (resumed != null) {
+            for (line in resumed.lineSequence()) {
+                val m = Regex("ResumedActivity[^\\n]*u0\\s+(\\S+)/").find(line)
+                if (m != null) return m.groupValues[1]
+            }
+        }
+        val focus = execShell(arrayOf("dumpsys", "window", "windows"))
+        if (focus != null) {
+            for (line in focus.lineSequence()) {
+                val m = Regex("mCurrentFocus[^\\n]*u0\\s+(\\S+)/").find(line)
+                if (m != null) return m.groupValues[1]
+            }
+        }
+        return null
+    }
+
+    /** 把指定应用切回前台（shell 执行 monkey 启动其主入口），返回是否成功 */
+    fun bringToFront(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        return runShell(
+            arrayOf("monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"),
+            timeoutMs = 5000
+        )
+    }
+
+    /** 以 shell 身份执行命令并等待退出，返回退出码是否为 0 */
+    private fun runShell(cmd: Array<String>, timeoutMs: Long = 8000): Boolean {
+        val service = try {
+            val binder = Shizuku.getBinder()
+            if (binder == null || !binder.pingBinder()) return false
+            IShizukuService.Stub.asInterface(binder)
+        } catch (_: Throwable) {
+            return false
+        }
+        var proc: IRemoteProcess? = null
+        return try {
+            proc = service.newProcess(cmd, null, null) ?: return false
+            proc.waitFor() == 0
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { proc?.destroy() }
+        }
+    }
+
     private fun runScreencap(service: IShizukuService, path: String): String? {
         var proc: IRemoteProcess? = null
         return try {

@@ -45,6 +45,7 @@ class CaptureService : Service() {
     private lateinit var captureHandler: Handler
     private lateinit var handlerThread: HandlerThread
     private val capturing = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile
     private var useShizuku: Boolean = false
 
@@ -432,11 +433,44 @@ class CaptureService : Service() {
             setPackage(BEE_COUNT_PACKAGE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        // 记账方式：弹出确认（默认） / 后台自动（需 Shizuku，分享解析后自动返回之前的应用）
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, MODE_PRIVATE)
+        val wantAuto = prefs.getBoolean(MainActivity.KEY_AUTO_RETURN, false)
+        val shizukuOk = ShizukuCapture.shellAvailable()
+        val autoReturn = wantAuto && shizukuOk
+        var prevPackage: String? = null
+        if (autoReturn) {
+            // 分享前记录当前前台应用（一般是支付页面所在的应用）
+            prevPackage = ShizukuCapture.foregroundPackage()
+            if (prevPackage == packageName || prevPackage == BEE_COUNT_PACKAGE) prevPackage = null
+        }
         try {
             startActivity(intent)
+            if (autoReturn) {
+                scheduleAutoReturn(prevPackage)
+            } else if (wantAuto && !shizukuOk) {
+                Toast.makeText(this, "后台自动返回需要 Shizuku，本次保持弹出确认", Toast.LENGTH_LONG).show()
+            }
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, "未安装蜜蜂记账，请先安装 GitHub 版 APK", Toast.LENGTH_LONG).show()
         }
+    }
+
+    /**
+     * 后台自动记账：蜜蜂记账的图片解析入口在其 MainActivity（弹出才能触发 AI 解析），
+     * 因此弹出后等待解析完成（默认 6 秒），再自动把之前的应用切回前台。
+     */
+    private fun scheduleAutoReturn(prevPackage: String?) {
+        mainHandler.postDelayed({
+            if (!isRunning) return@postDelayed
+            if (prevPackage == null) return@postDelayed
+            val ok = ShizukuCapture.bringToFront(prevPackage)
+            Toast.makeText(
+                this,
+                if (ok) "已自动返回之前的应用" else "自动返回失败，请手动切换应用",
+                Toast.LENGTH_SHORT
+            ).show()
+        }, AUTO_RETURN_DELAY_MS)
     }
 
     override fun onDestroy() {
@@ -458,6 +492,9 @@ class CaptureService : Service() {
     companion object {
         private const val NOTIFICATION_ID = 1
         private const val BEE_COUNT_PACKAGE = "com.tntlikely.beecount"
+
+        /** 后台自动记账模式下，弹出蜜蜂记账解析后自动返回之前应用的延时 */
+        private const val AUTO_RETURN_DELAY_MS = 6000L
 
         @Volatile
         private var instance: CaptureService? = null
