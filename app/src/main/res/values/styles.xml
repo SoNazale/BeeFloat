@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">BeeFloat 悬浮记账助手</string>
+    <string name="app_name">BeeFloat</string>
 
     <style name="Theme.BeeFloat" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#FFF2F3F5</item>

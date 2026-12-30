@@ -81,14 +81,28 @@ jobs:
       - name: 发布到 GitHub Releases
         run: |
           CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts)
+          # 从 CHANGELOG.md 提取当前 build 对应小节作为 Release 更新日志
+          NOTES=$(awk -v code="${CODE}" '
+            $0 ~ "^## v[0-9.]+ \\(build " code "\\)$" {found=1; next}
+            found && /^## / {exit}
+            found {print}
+          ' CHANGELOG.md | sed '/./,$!d')
+          if [ -z "$NOTES" ]; then
+            echo "CHANGELOG 中未找到 build ${CODE} 小节，使用默认说明"
+            NOTES="BeeFloat v${VERSION} (build ${CODE})"
+          fi
+          echo "----- Release 说明 -----"
+          echo "$NOTES"
+          echo "-----------------------"
           if gh release view "v${CODE}" >/dev/null 2>&1; then
-            echo "Release v${CODE} 已存在（版本号未递增），仅更新资产"
+            echo "Release v${CODE} 已存在（版本号未递增），仅更新资产与说明"
             gh release upload "v${CODE}" BeeFloat-v*.apk --clobber
+            gh release edit "v${CODE}" --title "BeeFloat v${VERSION}" --notes "$NOTES"
           else
             echo "新版本，创建 Release v${CODE}"
             gh release create "v${CODE}" BeeFloat-v*.apk \
               --title "BeeFloat v${VERSION}" \
-              --notes "BeeFloat v${VERSION} (build ${CODE})" \
+              --notes "$NOTES" \
               --target "${GITHUB_SHA}"
           fi
         env:
