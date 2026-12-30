@@ -417,12 +417,16 @@ class MainActivity : Activity() {
 
         fun segmentButton(label: String): Button = Button(this).apply {
             text = label
-            textSize = 12f
+            textSize = 11f
             isAllCaps = false
+            isSingleLine = true
             setTypeface(typeface, Typeface.BOLD)
             background = card(Color.TRANSPARENT, 16)
-            setPadding(0, d(8), 0, d(8))
+            setPadding(d(4), d(8), d(4), d(8))
             stateListAnimator = null
+            // 去掉 Material 按钮默认 88dp 最小宽度，避免三选项被挤换行
+            minWidth = 0
+            minimumWidth = 0
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -432,6 +436,7 @@ class MainActivity : Activity() {
         displayCard.addView(cardHint("松开自动吸附边缘，可随时拖动"))
         val segment = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = card(colorBtn2, 18)
             setPadding(d(3), d(3), d(3), d(3))
         }
@@ -439,14 +444,16 @@ class MainActivity : Activity() {
         fullButton = segmentButton("全显贴边")
         segment.addView(halfButton)
         segment.addView(fullButton)
+        // 选项条撑满卡片剩余高度，两卡内容底边对齐
         displayCard.addView(segment, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = d(8) })
 
         val themeCard = compactCard()
         themeCard.addView(cardTitle("深色模式"))
         val themeSegment = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = card(colorBtn2, 18)
             setPadding(d(3), d(3), d(3), d(3))
         }
@@ -468,12 +475,13 @@ class MainActivity : Activity() {
             themeSegment.addView(btn)
         }
         themeCard.addView(themeSegment, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = d(8) })
         settingsContent.addView(gridRow(displayCard, themeCard))
 
         // ---------- 悬浮球大小 | 隐藏后台 ----------
-        val sizeCard = compactCard()
+        // 内容较少的卡垂直居中，与右侧卡片视觉平衡
+        val sizeCard = compactCard().apply { gravity = Gravity.CENTER_VERTICAL }
         val sizeTitleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -575,21 +583,23 @@ class MainActivity : Activity() {
         }
 
         val updateCard = compactCard()
-        updateButton = pill(colorBtn2, colorText, "检查更新").apply {
-            textSize = 13f
-            setPadding(d(6), d(9), d(6), d(9))
+        // 与左侧卡片统一结构：标题行（标题+右侧小胶囊按钮）+ 说明文字
+        val updateTitleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        updateCard.addView(updateButton, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        updateTitleRow.addView(cardTitle("版本与更新"),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        updateButton = pill(colorAccentBg, colorAccent, "检查更新").apply {
+            textSize = 12f
+            setPadding(d(12), d(4), d(12), d(4))
+        }
+        updateTitleRow.addView(updateButton)
+        updateCard.addView(updateTitleRow)
+        updateCard.addView(cardHint(
+            "蜜蜂悬浮记账助手 · v${UpdateManager.currentVersion(this@MainActivity)}\n" +
+            "截图仅存本机私有目录，不上传云端；识别由本机蜜蜂记账完成。"
         ))
-        updateCard.addView(TextView(this).apply {
-            text = "蜜蜂悬浮记账助手 · v${UpdateManager.currentVersion(this@MainActivity)}\n" +
-                "截图仅存本机私有目录，不上传云端；识别由本机蜜蜂记账完成。"
-            textSize = 10.5f
-            setTextColor(colorMuted)
-            setLineSpacing(d(2).toFloat(), 1f)
-            setPadding(0, d(8), 0, 0)
-        })
         settingsContent.addView(gridRow(shareModeCard, updateCard))
 
         // ---------- 帮助 ----------
@@ -758,7 +768,8 @@ class MainActivity : Activity() {
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val padTop = d(20) + bars.top
             homeContent.setPadding(d(20), padTop, d(20), d(16))
-            settingsContent.setPadding(d(20), padTop, d(20), d(16))
+            // 设置页左侧多留出悬浮球宽度，避免球体压住卡片标题
+            settingsContent.setPadding(d(52), padTop, d(20), d(16))
             helpContent.setPadding(d(20), padTop, d(20), d(16))
             // 悬浮导航栏随导航栏高度加一点额外底边距
             (navCard.layoutParams as FrameLayout.LayoutParams).bottomMargin = d(20) + bars.bottom
