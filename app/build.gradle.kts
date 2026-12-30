@@ -13,27 +13,26 @@ val keystoreFile = file("beefloat.jks")
 val keystorePropsFile = rootProject.file("keystore.properties")
 val envStorePwd = System.getenv("KEYSTORE_PWD")?.takeIf { it.isNotBlank() }
 
-val signingAlias: String
-val signingStorePwd: String?
-val signingKeyPwd: String?
-
-if (keystoreFile.exists() && envStorePwd != null) {
-    // CI：Secrets 注入
-    signingAlias = System.getenv("KEYSTORE_ALIAS") ?: "beefloat"
-    signingStorePwd = envStorePwd
-    signingKeyPwd = System.getenv("KEYSTORE_KEY_PWD")?.takeIf { it.isNotBlank() } ?: envStorePwd
-} else if (keystoreFile.exists() && keystorePropsFile.exists()) {
-    // 本地：keystore.properties 注入
-    val props = Properties().apply { keystorePropsFile.inputStream().use { load(it) } }
-    signingAlias = props.getProperty("keyAlias", "beefloat")
-    signingStorePwd = props.getProperty("storePassword")
-    signingKeyPwd = props.getProperty("keyPassword", props.getProperty("storePassword"))
-} else {
-    signingAlias = "beefloat"
-    signingStorePwd = null
-    signingKeyPwd = null
+// 签名三元组：alias / storePassword / keyPassword；null 表示无密钥、回退 debug 签名
+val signing: Triple<String, String, String>? = when {
+    keystoreFile.exists() && envStorePwd != null -> Triple(
+        // CI：Secrets 注入
+        System.getenv("KEYSTORE_ALIAS") ?: "beefloat",
+        envStorePwd,
+        System.getenv("KEYSTORE_KEY_PWD")?.takeIf { it.isNotBlank() } ?: envStorePwd
+    )
+    keystoreFile.exists() && keystorePropsFile.exists() -> {
+        // 本地：keystore.properties 注入
+        val props = Properties().apply { keystorePropsFile.inputStream().use { load(it) } }
+        Triple(
+            props.getProperty("keyAlias", "beefloat"),
+            props.getProperty("storePassword"),
+            props.getProperty("keyPassword", props.getProperty("storePassword"))
+        )
+    }
+    else -> null
 }
-val useCustomSigning = keystoreFile.exists() && signingStorePwd != null && signingKeyPwd != null
+val useCustomSigning = signing != null
 
 android {
     namespace = "com.beefloat.capture"
@@ -48,13 +47,13 @@ android {
         versionName = "1.36"
     }
 
-    if (useCustomSigning) {
+    if (signing != null) {
         signingConfigs {
             create("floating") {
                 storeFile = keystoreFile
-                storePassword = signingStorePwd
-                keyAlias = signingAlias
-                keyPassword = signingKeyPwd
+                storePassword = signing.first
+                keyAlias = signing.second
+                keyPassword = signing.third
             }
         }
     }
