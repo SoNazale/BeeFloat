@@ -66,29 +66,15 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- 系统级保活：无障碍服务（不读取内容，仅提升优先级并在掉线时拉起） -->
-        <service
-            android:name=".capture.KeepAliveAccessibilityService"
+        <!-- 透明跳板：Shizuku 守护进程唤起此页后，在后台启动悬浮球服务并立即退出，全程无界面感知 -->
+        <activity
+            android:name=".capture.GuardTrampoline"
             android:exported="false"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/keep_alive_accessibility" />
-        </service>
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
 
-        <!-- 系统级保活：通知监听服务（不读取内容，仅提升优先级并在掉线时拉起） -->
-        <service
-            android:name=".capture.KeepAliveNotificationListener"
-            android:exported="false"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
-    </application>
+</application>
 
 </manifest>

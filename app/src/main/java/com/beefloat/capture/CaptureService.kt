@@ -454,9 +454,13 @@ class CaptureService : Service() {
     /**
      * Shizuku 守护进程：借 shell 身份启动一个独立的后台监视循环。
      * 守护进程不属于本应用进程，force stop 杀不到它；它每 5 秒检查一次，
-     * 发现本应用进程消失就用 shell 权限重新拉起前台服务（shell 可启动被
-     * force stop 的应用）。循环本身纯 sleep，CPU 开销趋近于零。
-     * 本应用被卸载时守护自动退出，不留垃圾进程。
+     * 发现本应用进程消失就按序尝试拉起：
+     *   ① am start-foreground-service（直接后台拉服务，无任何界面）
+     *   ② am start-service（兼容形式）
+     *   ③ 透明跳板 GuardTrampoline（shell 可启动 stopped 状态应用，
+     *      跳板在后台启动服务后立即退出，用户无感知）
+     *   ④ monkey 拉起主界面（最后兜底，保证一定能复活）
+     * 循环本身纯 sleep，CPU 开销趋近于零。本应用被卸载时守护自动退出。
      */
     private fun startShizukuGuardian() {
         captureHandler.post {
@@ -464,16 +468,21 @@ class CaptureService : Service() {
                 val pkg = packageName
                 val svc = "$pkg/com.beefloat.capture.CaptureService"
                 val pidfile = "/data/local/tmp/beefloat_guard.pid"
-                val loop =
-                    "while true; do sleep 5; " +
-                        "if ! pm path $pkg >/dev/null 2>&1; then rm -f $pidfile; exit 0; fi; " +
-                        "if ! pidof $pkg >/dev/null 2>&1; then " +
-                        "am start-foreground-service -n $svc >/dev/null 2>&1 || " +
-                        "monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; " +
-                        "fi; done"
+                val loop = listOf(
+                    "while true; do sleep 5",
+                    "if ! pm path $pkg >/dev/null 2>&1; then rm -f $pidfile; exit 0; fi",
+                    "if ! pidof $pkg >/dev/null 2>&1; then",
+                    "if ! am start-foreground-service -n $svc >/dev/null 2>&1; then",
+                    "if ! am start-service -n $svc >/dev/null 2>&1; then",
+                    "if ! am start -n $pkg/com.beefloat.capture.GuardTrampoline >/dev/null 2>&1; then",
+                    "monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1",
+                    "fi; fi; fi; fi",
+                    "fi",
+                    "done"
+                ).joinToString("\n")
                 val script =
-                    "if [ -f $pidfile ] && kill -0 \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null; then exit 0; fi; " +
-                        "nohup sh -c '$loop' >/dev/null 2>&1 & " +
+                    "if [ -f $pidfile ] && kill -0 \"$(cat $pidfile 2>/dev/null)\" 2>/dev/null; then exit 0; fi\n" +
+                        "nohup sh -c '$loop' >/dev/null 2>&1 &\n" +
                         "echo $! > $pidfile"
                 ShizukuCapture.execShell(arrayOf("sh", "-c", script), timeoutMs = 10_000)
             }
@@ -587,28 +596,7 @@ class CaptureService : Service() {
         @Volatile
         private var instance: CaptureService? = null
 
-        @Volatile
-        private var lastReviveAttempt: Long = 0L
-
-        /**
-         * 系统级保活服务（无障碍/通知监听）回调：抓屏服务不在时尝试拉起。
-         * Shizuku 模式可直接重启；抓屏模式授权随进程失效，发一条可点回的通知。
-         */
-        fun revive(context: Context) {
-            if (instance != null) return
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastReviveAttempt < 5000) return
-            lastReviveAttempt = now
-            if (ShizukuCapture.isAuthorized()) {
-                runCatching {
-                    context.startForegroundService(Intent(context, CaptureService::class.java))
-                }
-            } else {
-                postReviveNotification(context)
-            }
-        }
-
-        /** 抓屏授权随进程失效后，发一条点按即可回到应用重新开启的通知 */
+        /** 抓屏授权随进程失效后（START_STICKY 重启），发一条点按即可回到应用重新开启的通知 */
         private fun postReviveNotification(context: Context) {
             val pi = PendingIntent.getActivity(
                 context, 0, Intent(context, MainActivity::class.java),
