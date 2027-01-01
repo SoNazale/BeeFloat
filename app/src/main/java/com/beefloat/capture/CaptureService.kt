@@ -487,10 +487,11 @@ class CaptureService : Service() {
     }
 
     /**
-     * 解除蜜蜂记账的后台限制（appops 后台放行 + 电池优化白名单）。
-     * 后台自动记账模式下，蜜蜂记账弹出后约 1–2 秒就被切回后台，此时 AI 识别
-     * 请求往往还在进行；系统默认会冻结后台应用的网络导致「服务商请求失败」。
-     * 解除限制后识别可在后台正常完成，切回延时可调短，实现真正无感记账。
+     * 解除蜜蜂记账的后台限制，保证切回后台后 AI 识别请求不被系统中断：
+     * - appops RUN_ANY_IN_BACKGROUND：放行后台运行
+     * - deviceidle whitelist：免除 Doze 电池优化限制
+     * - standby bucket active：最高活跃档，免除 App Standby 网络配额限制
+     *   （「服务商请求失败」的根源即后台进程被冻结/断网，响应未返回请求已中断）
      * 一次性配置，不增加常驻开销。
      */
     private fun hardenBeeCountBackground() {
@@ -502,6 +503,7 @@ class CaptureService : Service() {
                         "if pm path $bee >/dev/null 2>&1; then " +
                             "cmd appops set $bee RUN_ANY_IN_BACKGROUND allow; " +
                             "cmd deviceidle whitelist +$bee; " +
+                            "am set-standby-bucket $bee active 2>/dev/null; " +
                             "fi")
                 )
             }
