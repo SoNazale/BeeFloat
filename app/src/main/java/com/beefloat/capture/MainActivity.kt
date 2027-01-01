@@ -610,7 +610,7 @@ class MainActivity : Activity() {
         // ---------- 记账方式 ----------
         val shareModeCard = compactCard()
         shareModeCard.addView(cardTitle("记账方式"))
-        shareModeCard.addView(cardHint("弹出确认：停留确认入账；后台自动：解析后自动返回原应用（需 Shizuku）"))
+        shareModeCard.addView(cardHint("弹出确认：停留确认入账；后台自动：解析后自动返回原应用（需 Shizuku）。已自动解除蜜蜂记账后台限制，识别可在后台完成，延时可调短（建议 1–2 秒）"))
         val shareModePref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val popModeButton = segmentButton("弹出确认")
         val autoModeButton = segmentButton("后台自动")

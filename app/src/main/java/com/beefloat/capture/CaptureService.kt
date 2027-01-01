@@ -480,9 +480,32 @@ class CaptureService : Service() {
                 ShizukuCapture.execShell(
                     arrayOf("cmd", "deviceidle", "whitelist", "+$packageName")
                 )
+                hardenBeeCountBackground()
             }
         }
         startShizukuGuardian()
+    }
+
+    /**
+     * 解除蜜蜂记账的后台限制（appops 后台放行 + 电池优化白名单）。
+     * 后台自动记账模式下，蜜蜂记账弹出后约 1–2 秒就被切回后台，此时 AI 识别
+     * 请求往往还在进行；系统默认会冻结后台应用的网络导致「服务商请求失败」。
+     * 解除限制后识别可在后台正常完成，切回延时可调短，实现真正无感记账。
+     * 一次性配置，不增加常驻开销。
+     */
+    private fun hardenBeeCountBackground() {
+        val bee = BEE_COUNT_PACKAGE
+        captureHandler.post {
+            runCatching {
+                ShizukuCapture.execShell(
+                    arrayOf("sh", "-c",
+                        "if pm path $bee >/dev/null 2>&1; then " +
+                            "cmd appops set $bee RUN_ANY_IN_BACKGROUND allow; " +
+                            "cmd deviceidle whitelist +$bee; " +
+                            "fi")
+                )
+            }
+        }
     }
 
     /**
@@ -603,11 +626,10 @@ class CaptureService : Service() {
             if (!isRunning) return@postDelayed
             if (prevPackage == null) return@postDelayed
             val ok = ShizukuCapture.bringToFront(prevPackage)
-            Toast.makeText(
-                this,
-                if (ok) "已自动返回之前的应用" else "自动返回失败，请手动切换应用",
-                Toast.LENGTH_SHORT
-            ).show()
+            // 成功时保持无感不打扰；仅失败时提示
+            if (!ok) {
+                Toast.makeText(this, "自动返回失败，请手动切换应用", Toast.LENGTH_SHORT).show()
+            }
         }, delayMs)
     }
 
@@ -644,7 +666,8 @@ class CaptureService : Service() {
         private const val BEE_COUNT_PACKAGE = "com.tntlikely.beecount"
 
         /** 后台自动记账模式下，弹出蜜蜂记账解析后自动返回之前应用的延时 */
-        private const val AUTO_RETURN_DELAY_MS = 6000L
+        // 后台自动记账切回延时：蜜蜂记账后台限制已解除，默认 2 秒即可实现无感记账
+        private const val AUTO_RETURN_DELAY_MS = 2000L
 
         @Volatile
         private var instance: CaptureService? = null
