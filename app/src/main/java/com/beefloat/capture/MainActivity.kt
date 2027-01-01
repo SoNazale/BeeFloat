@@ -616,42 +616,68 @@ class MainActivity : Activity() {
         val autoModeButton = segmentButton("后台自动")
         val shareModeControl = bottomControl()
 
-        // 自动返回延时：0.1–10 秒，步长 0.1 秒
+        // 自动返回延时：预设档位一键选择 + ±0.1 秒微调，点按精确，不再用滑杆拖动
+        var delayMs = shareModePref.getLong(KEY_AUTO_RETURN_DELAY, 2000L).coerceIn(100, 10000)
+        val delayPresets = listOf(500L, 1000L, 2000L, 3000L, 5000L)
+        val presetButtons = delayPresets.map { ms ->
+            segmentButton(String.format(java.util.Locale.US, "%.1fs", ms / 1000f))
+        }.toTypedArray()
         val delayLabel = TextView(this).apply {
-            textSize = 12f
-            setTextColor(colorMuted)
+            textSize = 12.5f
+            setTextColor(colorAccent)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
         }
-        val delaySeek = SeekBar(this).apply {
-            max = 99
-            progress = ((shareModePref.getLong(KEY_AUTO_RETURN_DELAY, 6000L) / 100).toInt() - 1)
-                .coerceIn(0, 99)
-        }
-        fun updateDelayLabel() {
-            delayLabel.text = "返回延时 " +
-                String.format(java.util.Locale.US, "%.1fs", (delaySeek.progress + 1) * 0.1f)
-        }
-        updateDelayLabel()
-        delaySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                updateDelayLabel()
+        val delayMinus = segmentButton("−0.1")
+        val delayPlus = segmentButton("+0.1")
+        fun updateDelayUi() {
+            delayLabel.text = String.format(java.util.Locale.US, "%.1fs", delayMs / 1000f)
+            presetButtons.forEachIndexed { i, btn ->
+                segmentSelect(btn, delayMs == delayPresets[i])
             }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                shareModePref.edit()
-                    .putLong(KEY_AUTO_RETURN_DELAY, (delaySeek.progress + 1) * 100L).apply()
+        }
+        updateDelayUi()
+        presetButtons.forEachIndexed { i, btn ->
+            btn.setOnClickListener {
+                delayMs = delayPresets[i]
+                shareModePref.edit().putLong(KEY_AUTO_RETURN_DELAY, delayMs).apply()
+                updateDelayUi()
             }
-        })
+        }
+        delayMinus.setOnClickListener {
+            delayMs = (delayMs - 100).coerceIn(100, 10000)
+            shareModePref.edit().putLong(KEY_AUTO_RETURN_DELAY, delayMs).apply()
+            updateDelayUi()
+        }
+        delayPlus.setOnClickListener {
+            delayMs = (delayMs + 100).coerceIn(100, 10000)
+            shareModePref.edit().putLong(KEY_AUTO_RETURN_DELAY, delayMs).apply()
+            updateDelayUi()
+        }
         val delayRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.VERTICAL
             setPadding(0, d(8), 0, 0)
         }
-        delayRow.addView(delayLabel, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        delayRow.addView(segmentBar(*presetButtons), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
-        delayRow.addView(delaySeek, LinearLayout.LayoutParams(
+        val delayFineRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, d(6), 0, 0)
+        }
+        delayFineRow.addView(delayMinus, LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-        ).apply { marginStart = d(8) })
+        ))
+        delayFineRow.addView(delayLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = d(12); marginEnd = d(12) })
+        delayFineRow.addView(delayPlus, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ))
+        delayRow.addView(delayFineRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
 
         fun updateShareModeSwitch() {
             val auto = shareModePref.getBoolean(KEY_AUTO_RETURN, false)
