@@ -40,6 +40,25 @@ object UpdateManager {
     private const val RELEASE_API_URL =
         "https://api.github.com/repos/SoNazale/BeeFloat/releases/latest"
 
+    private const val RELEASE_PAGE_URL =
+        "https://github.com/SoNazale/BeeFloat/releases/latest"
+
+    // 检查更新的 API 回退源：国内直连 api.github.com 常被 RST（connection closed）
+    // 或触发 60 次/小时限流，镜像可绕过；首个失败自动尝试下一个
+    private val API_MIRRORS = arrayOf(
+        "",                       // 直连
+        "https://gh-proxy.com/",  // 实测最稳
+        "https://ghproxy.net/",
+        "https://ghfast.top/"
+    )
+
+    private data class ReleaseInfo(
+        val code: Long,
+        val name: String,
+        val apkUrl: String,
+        val notes: String
+    )
+
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -184,35 +203,28 @@ object UpdateManager {
         onStatus?.invoke("检查中…")
         executor.execute {
             try {
-                val conn = URL(RELEASE_API_URL).openConnection() as HttpURLConnection
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
-                conn.setRequestProperty("Accept", "application/vnd.github+json")
-                val text = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                val obj = JSONObject(text)
-                val remoteCode = obj.optString("tag_name", "").removePrefix("v").toLongOrNull() ?: 0L
-                val remoteName = obj.optString("name", "")
-                var apkUrl = ""
-                obj.optJSONArray("assets")?.let { assets ->
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.getJSONObject(i)
-                        val url = asset.optString("browser_download_url", "")
-                        if (url.endsWith(".apk")) { apkUrl = url; break }
-                    }
-                }
-                val notes = obj.optString("body", "")
-
+                val release = fetchLatestRelease()
                 mainHandler.post {
                     onStatus?.invoke("检查更新")
                     if (activity.isFinishing || activity.isDestroyed) return@post
-                    if (remoteCode > currentVersionCode(activity) && apkUrl.startsWith("https://")) {
+                    if (release.code > currentVersionCode(activity) && release.apkUrl.startsWith("https://")) {
+                        val body = buildString {
+                            append("当前版本：").append(currentVersion(activity))
+                            if (release.notes.isNotBlank()) {
+                                append("\n\n更新内容：\n").append(release.notes)
+                            } else {
+                                append("\n\n更新内容请访问项目 Release 页面查看。")
+                            }
+                        }
                         showStyledDialog(
                             activity,
-                            "发现新版本 $remoteName (build $remoteCode)",
-                            "当前版本：${currentVersion(activity)}\n\n更新内容：\n$notes",
+                            "发现新版本 ${release.name} (build ${release.code})",
+                            body,
                             "立即更新",
                             "稍后",
-                            onPositive = { downloadAndInstall(activity, apkUrl, remoteCode, onStatus) }
+                            onPositive = {
+                                downloadAndInstall(activity, release.apkUrl, release.code, onStatus)
+                            }
                         )
                     } else if (!silentIfUpToDate) {
                         Toast.makeText(
@@ -233,11 +245,70 @@ object UpdateManager {
         }
     }
 
+    /** 依次尝试直连 + 各 API 镜像；全失败时用 GitHub Release 页重定向兜底（无 API 限额） */
+    private fun fetchLatestRelease(): ReleaseInfo {
+        var lastError: Exception? = null
+        for (mirror in API_MIRRORS) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = URL(mirror + RELEASE_API_URL).openConnection() as HttpURLConnection
+                conn.connectTimeout = 6000
+                conn.readTimeout = 8000
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                val text = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+                val obj = JSONObject(text)
+                val code = obj.optString("tag_name", "").removePrefix("v").toLongOrNull()
+                    ?: throw IllegalStateException("无法解析版本号")
+                var apkUrl = ""
+                obj.optJSONArray("assets")?.let { assets ->
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.getJSONObject(i)
+                        val url = asset.optString("browser_download_url", "")
+                        if (url.endsWith(".apk")) { apkUrl = url; break }
+                    }
+                }
+                if (code <= 0) throw IllegalStateException("无效版本号")
+                return ReleaseInfo(
+                    code = code,
+                    name = obj.optString("name", "v1.$code"),
+                    apkUrl = apkUrl.ifBlank { defaultApkUrl(code) },
+                    notes = obj.optString("body", "")
+                )
+            } catch (e: Exception) {
+                lastError = e
+            } finally {
+                runCatching { conn?.disconnect() }
+            }
+        }
+        // 兜底：读取 releases/latest 的 302 跳转 Location（如 .../tag/v70），不受 API 限额影响
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL(RELEASE_PAGE_URL).openConnection() as HttpURLConnection
+            conn.connectTimeout = 6000
+            conn.readTimeout = 8000
+            conn.instanceFollowRedirects = false
+            val location = conn.getHeaderField("Location") ?: ""
+            val code = Regex("/tag/v(\\d+)").find(location)?.groupValues?.get(1)?.toLongOrNull()
+            if (code != null && code > 0) {
+                return ReleaseInfo(code = code, name = "v1.$code", apkUrl = defaultApkUrl(code), notes = "")
+            }
+        } catch (e: Exception) {
+            lastError = e
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+        throw lastError ?: IllegalStateException("未能获取最新版本信息")
+    }
+
+    private fun defaultApkUrl(code: Long) =
+        "https://github.com/SoNazale/BeeFloat/releases/download/v$code/BeeFloat-v1.$code.apk"
+
     // 下载源：直连 GitHub 失败（大陆网络常见）时依次回退到公共加速代理
     private val DOWNLOAD_MIRRORS = arrayOf(
         "https://gh-proxy.com/",
         "https://ghproxy.net/",
-        "https://ghfast.top/"
+        "https://ghfast.top/",
+        "https://ghproxy.link/"
     )
 
     private fun downloadAndInstall(
