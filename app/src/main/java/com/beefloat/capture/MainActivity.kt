@@ -610,26 +610,60 @@ class MainActivity : Activity() {
         // ---------- 记账方式 ----------
         val shareModeCard = compactCard()
         shareModeCard.addView(cardTitle("记账方式"))
-        shareModeCard.addView(cardHint("弹出确认：停留确认入账；后台自动：解析后自动返回原应用（需 Shizuku）。已自动解除蜜蜂记账后台限制，识别可在后台完成，延时可调短（建议 1–2 秒）"))
+        shareModeCard.addView(cardHint("弹出确认：停留页面确认入账；后台自动：弹出后自动返回原应用，延时可在下方单独设置"))
         val shareModePref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val popModeButton = segmentButton("弹出确认")
         val autoModeButton = segmentButton("后台自动")
         val shareModeControl = bottomControl()
+        fun updateShareModeSwitch() {
+            val auto = shareModePref.getBoolean(KEY_AUTO_RETURN, false)
+            segmentSelect(popModeButton, !auto)
+            segmentSelect(autoModeButton, auto)
+        }
+        updateShareModeSwitch()
+        popModeButton.setOnClickListener {
+            if (!shareModePref.getBoolean(KEY_AUTO_RETURN, false)) return@setOnClickListener
+            shareModePref.edit().putBoolean(KEY_AUTO_RETURN, false).apply()
+            updateShareModeSwitch()
+            Toast.makeText(this, "已切换为弹出确认记账", Toast.LENGTH_SHORT).show()
+        }
+        autoModeButton.setOnClickListener {
+            if (shareModePref.getBoolean(KEY_AUTO_RETURN, false)) return@setOnClickListener
+            shareModePref.edit().putBoolean(KEY_AUTO_RETURN, true).apply()
+            updateShareModeSwitch()
+            Toast.makeText(this, "已切换为后台自动记账（需 Shizuku）", Toast.LENGTH_SHORT).show()
+        }
+        shareModeControl.addView(segmentBar(popModeButton, autoModeButton), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        shareModeCard.addView(shareModeControl, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { topMargin = d(8) })
 
-        // 自动返回延时：预设档位一键选择 + ±0.1 秒微调，点按精确，不再用滑杆拖动
+        // ---------- 自动返回延时（全宽独立卡片：预设档位 + ±0.1 秒微调） ----------
+        val delayCard = compactCard()
+        val delayTitleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        delayTitleRow.addView(cardTitle("自动返回延时"),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val delayLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(colorAccent)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        delayTitleRow.addView(delayLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        delayCard.addView(delayTitleRow)
         var delayMs = shareModePref.getLong(KEY_AUTO_RETURN_DELAY, 2000L).coerceIn(100, 10000)
         val delayPresets = listOf(500L, 1000L, 2000L, 3000L, 5000L)
         val presetButtons = delayPresets.map { ms ->
             segmentButton(String.format(java.util.Locale.US, "%.1fs", ms / 1000f))
         }.toTypedArray()
-        val delayLabel = TextView(this).apply {
-            textSize = 12.5f
-            setTextColor(colorAccent)
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-        }
-        val delayMinus = segmentButton("−0.1")
-        val delayPlus = segmentButton("+0.1")
+        val delayMinus = segmentButton("−")
+        val delayPlus = segmentButton("+")
         fun updateDelayUi() {
             delayLabel.text = String.format(java.util.Locale.US, "%.1fs", delayMs / 1000f)
             presetButtons.forEachIndexed { i, btn ->
@@ -654,59 +688,35 @@ class MainActivity : Activity() {
             shareModePref.edit().putLong(KEY_AUTO_RETURN_DELAY, delayMs).apply()
             updateDelayUi()
         }
-        val delayRow = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, d(8), 0, 0)
+        // −/+ 按钮各自包一个与选择条同款同高的灰底容器，三者并排成一行
+        fun stepBox(btn: Button) = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = card(colorBtn2, 18)
+            setPadding(d(3), d(3), d(3), d(3))
+            addView(btn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
         }
-        delayRow.addView(segmentBar(*presetButtons), LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-        val delayFineRow = LinearLayout(this).apply {
+        val delayLine = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, d(6), 0, 0)
         }
-        delayFineRow.addView(delayMinus, LinearLayout.LayoutParams(
+        delayLine.addView(stepBox(delayMinus), LinearLayout.LayoutParams(
+            d(44), LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        delayLine.addView(segmentBar(*presetButtons), LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ).apply { marginStart = d(6); marginEnd = d(6) })
+        delayLine.addView(stepBox(delayPlus), LinearLayout.LayoutParams(
+            d(44), LinearLayout.LayoutParams.WRAP_CONTENT
         ))
-        delayFineRow.addView(delayLabel, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginStart = d(12); marginEnd = d(12) })
-        delayFineRow.addView(delayPlus, LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-        ))
-        delayRow.addView(delayFineRow, LinearLayout.LayoutParams(
+        val delayControl = bottomControl()
+        delayControl.addView(delayLine, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
-
-        fun updateShareModeSwitch() {
-            val auto = shareModePref.getBoolean(KEY_AUTO_RETURN, false)
-            segmentSelect(popModeButton, !auto)
-            segmentSelect(autoModeButton, auto)
-        }
-        updateShareModeSwitch()
-        popModeButton.setOnClickListener {
-            if (!shareModePref.getBoolean(KEY_AUTO_RETURN, false)) return@setOnClickListener
-            shareModePref.edit().putBoolean(KEY_AUTO_RETURN, false).apply()
-            updateShareModeSwitch()
-            Toast.makeText(this, "已切换为弹出确认记账", Toast.LENGTH_SHORT).show()
-        }
-        autoModeButton.setOnClickListener {
-            if (shareModePref.getBoolean(KEY_AUTO_RETURN, false)) return@setOnClickListener
-            shareModePref.edit().putBoolean(KEY_AUTO_RETURN, true).apply()
-            updateShareModeSwitch()
-            Toast.makeText(this, "已切换为后台自动记账（需 Shizuku）", Toast.LENGTH_SHORT).show()
-        }
-        // 选择条在上、延时滑杆在下，一起沉底（与同行卡片控件底边对齐）
-        shareModeControl.addView(segmentBar(popModeButton, autoModeButton), LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-        shareModeControl.addView(delayRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-        shareModeCard.addView(shareModeControl, LinearLayout.LayoutParams(
+        delayCard.addView(delayControl, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-        ).apply { topMargin = d(8) })
+        ).apply { topMargin = d(10) })
 
         val updateCard = compactCard()
         // 与左侧卡片统一结构：标题在上、说明居中、按钮沉底
@@ -726,6 +736,7 @@ class MainActivity : Activity() {
         // 网格配对：滑杆对滑杆（记账方式 | 悬浮球大小）、开关对按钮（隐藏后台 | 版本与更新），
         // 同行两张卡的控件类型与沉底位置一致，视觉整齐
         settingsContent.addView(gridRow(shareModeCard, sizeCard))
+        settingsContent.addView(delayCard, row(14))
         settingsContent.addView(gridRow(hideBgCard, updateCard))
 
         // ---------- 后台保活（Shizuku 守护 + 无障碍伪装名，无需手动配置） ----------
